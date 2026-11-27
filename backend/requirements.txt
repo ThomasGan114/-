@@ -1,13 +1,11 @@
-fastapi>=0.104.0
-uvicorn[standard]>=0.24.0
-python-multipart>=0.0.6
-python-dotenv>=1.0.0
-pydantic>=2.5.0
-pydantic-settings>=2.1.0
-aiofiles>=23.2.1
-Pillow>=10.0.0
-python-jose[cryptography]>=3.3.0
-passlib[bcrypt]>=1.7.4
-httpx>=0.25.0
-slowapi>=0.1.9
-itsdangerous>=2.1.2
+﻿# 杩愯渚濊禆锛堢増鏈笌鏈湴楠岃瘉閫氳繃鐨勮櫄鎷熺幆澧冧竴鑷达級
+#
+# 閮ㄧ讲璇存槑锛氭湇鍔″櫒 venv 閲屽凡缁忚濂借繖浜涘寘鏃讹紝瑕嗙洊浠ｇ爜鍚庢棤闇€閲嶆柊瀹夎锛?# 鍏ㄦ柊鐜璇凤細pip install -r requirements.txt
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+python-multipart==0.0.32
+python-dotenv==1.2.4
+pydantic==2.13.5
+pydantic-settings==2.15.0
+Pillow==13.0.0
+itsdangerous==2.2.0

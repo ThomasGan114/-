@@ -1,174 +1,175 @@
 <template>
-  <div class="admin-wall-page">
-    <div class="container-fluid">
-      <div class="row">
-        <div class="col-md-3 col-lg-2 bg-dark text-white p-3">
-          <div class="sidebar">
-            <h4 class="mb-4">管理后台</h4>
-            <ul class="nav flex-column">
-              <li class="nav-item mb-2">
-                <router-link to="/admin" class="nav-link text-white">
-                  <i class="bi bi-speedometer2 me-2"></i>仪表盘
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/wall" class="nav-link text-white active">
-                  <i class="bi bi-chat-quote me-2"></i>留言管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/notice" class="nav-link text-white">
-                  <i class="bi bi-megaphone me-2"></i>公告管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/log" class="nav-link text-white">
-                  <i class="bi bi-file-text me-2"></i>日志查看
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/error_log" class="nav-link text-white">
-                  <i class="bi bi-exclamation-triangle me-2"></i>错误日志
-                </router-link>
-              </li>
-            </ul>
-            <hr class="my-4">
-            <button class="btn btn-outline-light w-100" @click="handleLogout">
-              <i class="bi bi-box-arrow-right me-2"></i>退出登录
-            </button>
-          </div>
-        </div>
-        <div class="col-md-9 col-lg-10 p-4">
-          <div class="admin-content">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-              <h2>留言管理</h2>
-              <div class="d-flex gap-2">
-                <div class="form-check form-switch mt-2">
-                  <input class="form-check-input" type="checkbox" v-model="showAll" @change="loadMessages" id="showAll">
-                  <label class="form-check-label" for="showAll">显示全部</label>
-                </div>
-              </div>
-            </div>
+  <div class="ui-page admin-wall-page">
+    <UiPageHeader title="留言管理" subtitle="审核、删除留言；删除时会自动清理不再被引用的附件。">
+      <template #actions>
+        <button type="button" class="ui-btn ui-btn--sm" :disabled="loading" @click="loadMessages">
+          <i class="bi bi-arrow-clockwise" :class="{ spin: loading }"></i>
+          刷新
+        </button>
+      </template>
+    </UiPageHeader>
 
-            <!-- 搜索栏 -->
-            <div class="mb-4">
-              <div class="input-group">
-                <input type="text" class="form-control" v-model="searchQuery" placeholder="搜索留言内容..." @keyup.enter="loadMessages">
-                <button class="btn btn-primary" @click="loadMessages">
-                  <i class="bi bi-search"></i> 搜索
-                </button>
-              </div>
-            </div>
+    <AdminNav />
 
-            <!-- 留言列表 -->
-            <div v-if="loading" class="text-center py-5">
-              <div class="spinner-border text-primary" role="status"></div>
-              <p class="mt-2 text-muted">加载中...</p>
-            </div>
-
-            <div v-else-if="messages.length === 0" class="text-center py-5 text-muted">
-              <i class="bi bi-inbox fs-1"></i>
-              <p class="mt-2">暂无留言</p>
-            </div>
-
-            <div v-else class="message-list">
-              <div v-for="msg in messages" :key="msg.id" class="message-card card mb-3">
-                <div class="card-body">
-                  <div class="d-flex justify-content-between">
-                    <div class="flex-grow-1">
-                      <div class="d-flex align-items-center mb-2">
-                        <span class="badge bg-secondary me-2">#{{ msg.id }}</span>
-                        <small class="text-muted">{{ msg.time }}</small>
-                        <span v-if="msg.is_approved" class="badge bg-success ms-2">已审核</span>
-                      </div>
-                      <p class="card-text mb-2">{{ msg.text }}</p>
-                      <div v-if="msg.files && msg.files.length > 0" class="mb-2">
-                        <span class="text-muted small">附件: </span>
-                        <span v-for="file in msg.files.slice(0, 3)" :key="file" class="badge bg-light text-dark me-1">
-                          {{ file.substring(0, 20) }}{{ file.length > 20 ? '...' : '' }}
-                        </span>
-                        <span v-if="msg.files.length > 3" class="text-muted small">+{{ msg.files.length - 3 }} 更多</span>
-                      </div>
-                      <div class="d-flex gap-3 text-muted small">
-                        <span><i class="bi bi-heart"></i> {{ msg.likes || 0 }}</span>
-                        <span><i class="bi bi-chat"></i> {{ msg.comment_count || (msg.comments ? msg.comments.length : 0) }}</span>
-                      </div>
-                    </div>
-                    <div class="action-buttons ms-3">
-                      <div class="btn-group-vertical">
-                        <button class="btn btn-sm btn-outline-success" @click="approveMessage(msg.id)" :disabled="msg.is_approving">
-                          <span v-if="msg.is_approving" class="spinner-border spinner-border-sm"></span>
-                          <i v-else class="bi bi-check-lg"></i> 审核
-                        </button>
-                        <button class="btn btn-sm btn-outline-danger" @click="confirmDelete(msg)" :disabled="msg.is_deleting">
-                          <span v-if="msg.is_deleting" class="spinner-border spinner-border-sm"></span>
-                          <i v-else class="bi bi-trash"></i> 删除
-                        </button>
-                        <button class="btn btn-sm btn-outline-info" @click="viewDetail(msg)">
-                          <i class="bi bi-eye"></i> 详情
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 分页 -->
-            <nav v-if="totalPages > 1" class="mt-4">
-              <ul class="pagination justify-content-center">
-                <li class="page-item" :class="{ disabled: currentPage === 1 }">
-                  <a class="page-link" href="#" @click.prevent="changePage(currentPage - 1)">上一页</a>
-                </li>
-                <li v-for="page in displayPages" :key="page" class="page-item" :class="{ active: page === currentPage }">
-                  <a class="page-link" href="#" @click.prevent="changePage(page)">{{ page }}</a>
-                </li>
-                <li class="page-item" :class="{ disabled: currentPage === totalPages }">
-                  <a class="page-link" href="#" @click.prevent="changePage(currentPage + 1)">下一页</a>
-                </li>
-              </ul>
-            </nav>
-          </div>
-        </div>
-      </div>
+    <!-- 工具栏 -->
+    <div class="wall-toolbar ui-card">
+      <form class="ui-search wall-search" role="search" @submit.prevent="handleSearch">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input v-model="searchQuery" type="search" placeholder="搜索留言内容…" aria-label="搜索留言">
+      </form>
+      <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="handleSearch">搜索</button>
+      <label class="wall-showall">
+        <input
+          type="checkbox"
+          :checked="showAll"
+          @change="handleShowAllChange"
+        >
+        <span>显示全部</span>
+      </label>
     </div>
 
-    <!-- 详情模态框 -->
+    <!-- 列表 -->
+    <div v-if="loading" class="wall-loading">
+      <span class="ui-spinner" aria-hidden="true"></span>
+      <span>加载中…</span>
+    </div>
+
+    <div v-else-if="messages.length === 0" class="ui-empty wall-empty">
+      <i class="bi bi-inbox" aria-hidden="true"></i>
+      <p class="ui-empty-title">暂无留言</p>
+      <p class="ui-empty-sub">{{ searchQuery ? '换个关键词试试。' : '当前筛选条件下没有留言。' }}</p>
+    </div>
+
+    <div v-else class="admin-msg-list">
+      <article v-for="msg in messages" :key="msg.id" class="ui-card admin-msg">
+        <div class="admin-msg-main">
+          <div class="admin-msg-head">
+            <span class="ui-badge">#{{ msg.id }}</span>
+            <span class="admin-msg-time">{{ msg.timestamp }}</span>
+            <span v-if="msg.is_approved" class="ui-badge ui-badge--ok">已审核</span>
+          </div>
+          <p class="admin-msg-text">{{ msg.text || '（无正文）' }}</p>
+          <div v-if="msg.files && msg.files.length > 0" class="admin-msg-files">
+            <span class="ui-faint">附件：</span>
+            <span v-for="file in msg.files.slice(0, 3)" :key="file" class="ui-tag admin-file-tag">{{ displayFileName(file) }}</span>
+            <span v-if="msg.files.length > 3" class="ui-faint">+{{ msg.files.length - 3 }}</span>
+          </div>
+          <div class="admin-msg-stats">
+            <span><i class="bi bi-hand-thumbs-up" aria-hidden="true"></i>{{ msg.likes || 0 }}</span>
+            <span><i class="bi bi-chat" aria-hidden="true"></i>{{ msg.comment_count || (msg.comments ? msg.comments.length : 0) }}</span>
+          </div>
+        </div>
+        <div class="admin-msg-actions">
+          <button
+            type="button"
+            class="ui-btn ui-btn--sm"
+            :class="msg.is_approved ? '' : 'ui-btn--soft'"
+            :disabled="msg.is_approving"
+            @click="approveMessage(msg.id)"
+          >
+            <span v-if="msg.is_approving" class="ui-spinner action-spinner" aria-hidden="true"></span>
+            <i v-else class="bi" :class="msg.is_approved ? 'bi-x-circle' : 'bi-check-lg'" aria-hidden="true"></i>
+            {{ msg.is_approved ? '取消审核' : '审核' }}
+          </button>
+          <button type="button" class="ui-btn ui-btn--sm" @click="viewDetail(msg)">
+            <i class="bi bi-eye" aria-hidden="true"></i>
+            详情
+          </button>
+          <button type="button" class="ui-btn ui-btn--sm ui-btn--danger" :disabled="msg.is_deleting" @click="confirmDelete(msg)">
+            <i class="bi bi-trash" aria-hidden="true"></i>
+            删除
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <!-- 分页 -->
+    <div v-if="totalPages > 1" class="admin-pager">
+      <button type="button" class="ui-btn ui-btn--sm" :disabled="currentPage === 1" @click="changePage(currentPage - 1)">
+        上一页
+      </button>
+      <button
+        v-for="page in displayPages"
+        :key="page"
+        type="button"
+        class="ui-btn ui-btn--sm admin-page-btn"
+        :class="{ 'admin-page-btn--active': page === currentPage }"
+        @click="changePage(page)"
+      >
+        {{ page }}
+      </button>
+      <button type="button" class="ui-btn ui-btn--sm" :disabled="currentPage === totalPages" @click="changePage(currentPage + 1)">
+        下一页
+      </button>
+    </div>
+
+    <!-- 详情弹窗 -->
     <div class="modal fade" id="detailModal" tabindex="-1" ref="detailModal">
-      <div class="modal-dialog modal-lg">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title">留言详情 #{{ selectedMessage?.id }}</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
           </div>
           <div class="modal-body" v-if="selectedMessage">
-            <pre>{{ selectedMessage }}</pre>
+            <div class="detail-row">
+              <span class="detail-label">ID</span>
+              <span>#{{ selectedMessage.id }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">时间</span>
+              <span>{{ selectedMessage.timestamp || '未知' }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">正文</span>
+              <p class="detail-text mb-0">{{ selectedMessage.text || '（无正文）' }}</p>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">点赞 / 点踩</span>
+              <span>
+                <i class="bi bi-hand-thumbs-up me-1" aria-hidden="true"></i>{{ selectedMessage.likes || 0 }}
+                <i class="bi bi-hand-thumbs-down ms-3 me-1" aria-hidden="true"></i>{{ selectedMessage.dislikes || 0 }}
+              </span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">评论数</span>
+              <span>{{ selectedMessage.comments ? selectedMessage.comments.length : 0 }}</span>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">附件</span>
+              <div v-if="selectedMessage.files && selectedMessage.files.length > 0" class="detail-files">
+                <span v-for="file in selectedMessage.files" :key="file" class="ui-tag">{{ displayFileName(file) }}</span>
+              </div>
+              <span v-else class="ui-faint">无</span>
+            </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            <button type="button" class="ui-btn ui-btn--sm" data-bs-dismiss="modal">关闭</button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- 删除确认模态框 -->
+    <!-- 删除确认 -->
     <div class="modal fade" id="deleteModal" tabindex="-1" ref="deleteModal">
-      <div class="modal-dialog">
+      <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
             <h5 class="modal-title">确认删除</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
           </div>
           <div class="modal-body">
-            <p>确定要删除这条留言吗？此操作不可恢复。</p>
-
-            <pre>{{ messageToDelete }}</pre>
-
+            <p class="delete-tip">确定要删除这条留言吗？此操作不可恢复，不再被引用的附件会一并清理。</p>
+            <div class="delete-target">
+              <span class="ui-badge">#{{ messageToDelete?.id }}</span>
+              <span class="ui-faint">{{ messageToDelete?.timestamp }}</span>
+              <p class="delete-text">{{ messageToDelete?.text }}</p>
+            </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-            <button type="button" class="btn btn-danger" @click="deleteMessage" :disabled="isDeleting">
-              <span v-if="isDeleting" class="spinner-border spinner-border-sm me-1"></span>
+            <button type="button" class="ui-btn ui-btn--sm" data-bs-dismiss="modal">取消</button>
+            <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" :disabled="isDeleting" @click="deleteMessage">
+              <span v-if="isDeleting" class="ui-spinner action-spinner" aria-hidden="true"></span>
               确认删除
             </button>
           </div>
@@ -179,21 +180,21 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, inject, onMounted, ref } from 'vue'
 import api from '../services/api'
+import { displayFileName } from '../utils/fileTypes'
+import { toast } from '../utils/toast'
+import UiPageHeader from '../components/UiPageHeader.vue'
+import AdminNav from '../components/AdminNav.vue'
 
 const Alert = inject('Alert', null)
 
-// 提示本次删除顺带清理了多少附件
 const notifyCleaned = (cleaned) => {
   const count = Array.isArray(cleaned) ? cleaned.length : 0
   if (count > 0 && Alert && typeof Alert.showTopRightAlert === 'function') {
     Alert.showTopRightAlert(`已同时清理 ${count} 个附件文件`, 'success', '删除成功')
   }
 }
-
-const router = useRouter()
 
 const messages = ref([])
 const loading = ref(false)
@@ -211,30 +212,26 @@ const displayPages = computed(() => {
   const pages = []
   const start = Math.max(1, currentPage.value - 2)
   const end = Math.min(totalPages.value, currentPage.value + 2)
-  for (let i = start; i <= end; i++) {
-    pages.push(i)
-  }
+  for (let i = start; i <= end; i++) pages.push(i)
   return pages
 })
 
-const handleLogout = async () => {
-  localStorage.removeItem('admin_user')
-  localStorage.removeItem('admin_password')
-  router.push('/admin/login')
+const hideModal = (id) => {
+  const el = document.getElementById(id)
+  const modal = el ? bootstrap.Modal.getInstance(el) : null
+  if (modal) modal.hide()
 }
-
 
 const loadApprovedIds = async () => {
   try {
     const res = await api.adminGetApprovedIds()
-    approvedIds.value = res.data || []
+    approvedIds.value = Array.isArray(res.data) ? res.data : []
   } catch (error) {
-    console.error('加载已审核ID失败:', error)
+    toast.error('加载审核状态失败: ' + (error?.message || '未知错误'))
   }
 }
 
 const loadMessages = async () => {
-  
   loading.value = true
   try {
     const res = await api.adminGetMessages({
@@ -243,19 +240,30 @@ const loadMessages = async () => {
       show_all: showAll.value
     })
     if (res.data) {
-      messages.value = res.data.messages.map(msg => ({
+      messages.value = (res.data.messages || []).map((msg) => ({
         ...msg,
         is_approved: approvedIds.value.includes(msg.id),
         is_approving: false,
         is_deleting: false
       }))
-      totalPages.value = res.data.total_pages
+      totalPages.value = res.data.total_pages || 0
     }
   } catch (error) {
-    console.error('加载留言失败:', error)
+    toast.error('加载留言失败: ' + (error?.message || '未知错误'))
   } finally {
     loading.value = false
   }
+}
+
+const handleSearch = () => {
+  currentPage.value = 1
+  loadMessages()
+}
+
+const handleShowAllChange = (event) => {
+  showAll.value = event.target.checked
+  currentPage.value = 1
+  loadMessages()
 }
 
 const changePage = (page) => {
@@ -266,27 +274,29 @@ const changePage = (page) => {
 }
 
 const approveMessage = async (messageId) => {
-  const msg = messages.value.find(m => m.id === messageId)
-  if (msg) {
-    msg.is_approving = true
-    try {
-      const res = await api.adminApproveMessage(messageId)
-      if (res.data && res.data.success) {
-        if(res.data.action) {
-          approvedIds.value.splice(approvedIds.value.indexOf(messageId), 1)
-          msg.is_approved = false
-        } else {
-          msg.is_approved = true
-          approvedIds.value.push(messageId)
-        }
+  const msg = messages.value.find((m) => m.id === messageId)
+  if (!msg) return
+  msg.is_approving = true
+  try {
+    const res = await api.adminApproveMessage(messageId)
+    if (res.data && res.data.success) {
+      const index = approvedIds.value.indexOf(messageId)
+      if (res.data.action) {
+        if (index >= 0) approvedIds.value.splice(index, 1)
+        msg.is_approved = false
+        toast.success('已取消审核')
       } else {
-        alert(res.data?.error || '审核失败')
+        if (index < 0) approvedIds.value.push(messageId)
+        msg.is_approved = true
+        toast.success('审核成功')
       }
-    } catch (error) {
-      alert('审核失败: ' + error.message)
-    } finally {
-      msg.is_approving = false
+    } else {
+      toast.error(res.data?.error || '审核失败')
     }
+  } catch (error) {
+    toast.error('审核失败: ' + (error?.message || '未知错误'))
+  } finally {
+    msg.is_approving = false
   }
 }
 
@@ -298,21 +308,25 @@ const confirmDelete = (msg) => {
 
 const deleteMessage = async () => {
   if (!messageToDelete.value) return
-  
+
   isDeleting.value = true
   try {
-    const res = await api.adminDeleteMessage(messageToDelete.value.id)
+    const deletedId = messageToDelete.value.id
+    const res = await api.adminDeleteMessage(deletedId)
     if (res.data && res.data.success) {
       notifyCleaned(res.data.cleaned_files)
-      messages.value = messages.value.filter(m => m.id !== messageToDelete.value.id)
-      const modal = bootstrap.Modal.getInstance(document.getElementById('deleteModal'))
-      modal.hide()
+      hideModal('deleteModal')
       messageToDelete.value = null
+      if (messages.value.length === 1 && currentPage.value > 1) {
+        currentPage.value -= 1
+      }
+      await loadMessages()
+      toast.success('删除成功')
     } else {
-      alert(res.data?.error || '删除失败')
+      toast.error(res.data?.error || '删除失败')
     }
   } catch (error) {
-    alert('删除失败: ' + error.message)
+    toast.error('删除失败: ' + (error?.message || '未知错误'))
   } finally {
     isDeleting.value = false
   }
@@ -325,84 +339,269 @@ const viewDetail = async (msg) => {
       selectedMessage.value = res.data
       const modal = new bootstrap.Modal(document.getElementById('detailModal'))
       modal.show()
-    }
-  } catch (error) {
-    alert('获取详情失败: ' + error.message)
-  }
-}
-
-const deleteComment = async (messageId, commentId) => {
-  if (!confirm('确定要删除这条评论吗？')) return
-  
-  try {
-    const res = await api.adminDeleteComment(messageId, commentId)
-    if (res.data && res.data.success) {
-      notifyCleaned(res.data.cleaned_files)
-      if (selectedMessage.value && selectedMessage.value.comments) {
-        selectedMessage.value.comments = selectedMessage.value.comments.filter(c => c.id !== commentId)
-      }
     } else {
-      alert(res.data?.error || '删除评论失败')
+      toast.error('未获取到留言详情')
     }
   } catch (error) {
-    alert('删除评论失败: ' + error.message)
+    toast.error('获取详情失败: ' + (error?.message || '未知错误'))
   }
 }
 
-onMounted(() => {        
-  loadApprovedIds()
-  loadMessages()
+onMounted(async () => {
+  await loadApprovedIds()
+  await loadMessages()
 })
 </script>
 
 <style scoped>
 .admin-wall-page {
-  background-color: var(--bg-color);
-  min-height: 100vh;
+  padding-top: 36px;
 }
 
-.sidebar {
-  position: sticky;
-  top: 0;
+.wall-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
 }
 
-.nav-link {
-  padding: 10px 15px;
-  border-radius: 5px;
-  transition: all 0.3s;
-}
-
-.nav-link:hover {
-  background-color: rgba(255,255,255,0.1);
-}
-
-.nav-link.active {
-  background-color: #FF0073;
-}
-
-.admin-content {
-  background: var(--card-bg);
-  border-radius: 10px;
-  padding: 20px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-}
-
-.message-card {
+.wall-search {
+  flex: 1;
+  min-width: 200px;
+  height: 40px;
   border: none;
+  background: var(--ui-surface-2);
+  box-shadow: none;
+}
+
+.wall-showall {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-  transition: all 0.3s;
+  font-size: 13px;
+  color: var(--ui-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.message-card:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+.wall-showall input {
+  accent-color: var(--ui-brand);
 }
 
-.action-buttons .btn {
-  min-width: 70px;
+.admin-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.comment-item {
-  border-left: 3px solid #FF0073;
+.admin-msg {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.admin-msg-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-msg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.admin-msg-time {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-msg-text {
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--ui-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.admin-msg-files {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.admin-file-tag {
+  height: 22px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--ui-surface-2);
+}
+
+.admin-msg-stats {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--ui-ink-3);
+}
+
+.admin-msg-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.admin-msg-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.action-spinner {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+  border-top-color: currentColor;
+}
+
+.admin-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.admin-page-btn {
+  min-width: 36px;
+  padding: 0 8px;
+}
+
+.admin-page-btn--active {
+  border-color: transparent;
+  background: var(--ui-brand);
+  color: var(--ui-brand-contrast);
+}
+
+/* 弹窗内容 */
+.detail-row {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ui-line);
+  font-size: 13.5px;
+}
+
+.detail-row:last-child {
+  border-bottom: none;
+}
+
+.detail-label {
+  flex: 0 0 92px;
+  color: var(--ui-ink-3);
+}
+
+.detail-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.detail-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.delete-tip {
+  font-size: 14px;
+  color: var(--ui-ink-2);
+  margin-bottom: 10px;
+}
+
+.delete-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-2);
+}
+
+.delete-text {
+  width: 100%;
+  font-size: 13px;
+  color: var(--ui-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wall-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 0;
+  color: var(--ui-ink-3);
+  font-size: 13.5px;
+}
+
+.wall-empty {
+  padding: 56px 20px;
+}
+
+.spin {
+  animation: ui-spin 900ms linear infinite;
+}
+
+@media (max-width: 1024px) {
+  .admin-wall-page {
+    padding-top: 22px;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-msg {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .admin-msg-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .admin-msg-actions .ui-btn {
+    flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-wall-page {
+    padding-top: 16px;
+  }
 }
 </style>

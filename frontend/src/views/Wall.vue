@@ -1,204 +1,248 @@
 <template>
-  <div class="wall-page">
-    <!-- 搜索和筛选栏 -->
-    <div class="filter-bar">
-      <form class="search-form" @submit.prevent="handleSearch">
-        <div class="search-input-wrapper">
-          <i class="bi bi-search"></i>
-          <input
-            v-model="searchWord"
-            type="text"
-            placeholder="搜索留言..."
-            class="search-input"
-          >
-          <button v-if="searchWord" type="button" class="search-clear" @click="clearSearch">
-            <i class="bi bi-x"></i>
-          </button>
-        </div>
-      </form>
-      <div class="filter-options">
-        <select class="filter-select" v-model="filter" @change="refreshMessages">
-          <option value="all">全部</option>
-          <option value="files">有图/视频</option>
-        </select>
-        <select class="filter-select" v-model="sortBy" @change="refreshMessages">
-          <option value="newest">最新</option>
-          <option value="likes">👍最多</option>
-          <option value="dislikes">👎最多</option>
-        </select>
-        <button class="btn-refresh" @click="refreshMessages" :disabled="loading">
-          <i class="bi bi-arrow-clockwise"></i>
+  <div class="ui-page wall-page">
+    <!-- 页头 -->
+    <header class="ui-page-header">
+      <div class="ui-page-header-main">
+        <h1 class="ui-page-title">校园墙</h1>
+        <p class="ui-page-sub">看看大家在聊什么。无需登录即可匿名发布。</p>
+      </div>
+      <div class="ui-page-actions">
+        <button type="button" class="ui-btn ui-btn--sm" :disabled="loading" @click="refreshAll">
+          <i class="bi bi-arrow-clockwise" :class="{ 'spin': loading }"></i>
           刷新
         </button>
       </div>
+    </header>
+
+    <!-- 搜索 -->
+    <div class="wall-search">
+      <form class="ui-search" role="search" @submit.prevent="handleSearch">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input
+          v-model="searchWord"
+          type="search"
+          placeholder="搜索动态内容或标签"
+          enterkeyhint="search"
+          aria-label="搜索留言"
+        >
+        <button v-if="searchWord" type="button" class="search-clear" aria-label="清空搜索" @click="clearSearch">
+          <i class="bi bi-x-circle-fill"></i>
+        </button>
+      </form>
     </div>
 
-    <!-- 搜索结果提示 -->
-    <div v-if="searchWord" class="search-result">
-      找到 <strong>{{ searchWord }}</strong> 相关的 {{ messages.length }} 条内容
-    </div>
-
-    <!-- 留言列表 -->
-    <div class="messages-container">
-      <div v-if="loading && messages.length === 0" class="loading-state">
-        <div class="spinner-border text-primary" role="status">
-          <span class="visually-hidden">加载中...</span>
-        </div>
-        <p>加载中...</p>
-      </div>
-      <div v-else-if="messages.length === 0" class="empty-state">
-        <i class="bi bi-inbox"></i>
-        <p>暂无留言</p>
-        <button v-if="!searchWord" class="btn-create" @click="openPublishModal">
-          <i class="bi bi-plus-circle me-2"></i>
-          发布第一条留言
+    <!-- 筛选 -->
+    <div class="wall-filters">
+      <div class="ui-chip-group" role="group" aria-label="内容类型">
+        <button
+          v-for="option in typeFilters"
+          :key="option.value"
+          type="button"
+          class="ui-chip"
+          :class="{ 'is-active': filter === option.value }"
+          @click="setFilter(option.value)"
+        >
+          <i :class="option.icon" aria-hidden="true"></i>
+          {{ option.label }}
         </button>
       </div>
-      <div v-else class="message-list" ref="messageList">
-        <MessageCard
-          v-for="message in messages"
-          :key="message.id"
-          :message="message"
-          @refresh="refreshSpecificMessage"
-        />
-        <div v-if="hasMore" class="load-more">
-          <button class="btn-load-more" @click="loadMore" :disabled="loadingMore">
-            <span v-if="loadingMore" class="spinner-border spinner-border-sm me-2"></span>
-            加载更多
-          </button>
-        </div>
+      <div class="ui-chip-group" role="group" aria-label="排序方式">
+        <button
+          v-for="option in sortOptions"
+          :key="option.value"
+          type="button"
+          class="ui-chip"
+          :class="{ 'is-active': sortBy === option.value }"
+          @click="setSort(option.value)"
+        >
+          <i :class="option.icon" aria-hidden="true"></i>
+          {{ option.label }}
+        </button>
       </div>
     </div>
 
-    <!-- 发布按钮（固定在右下角） -->
-    <div class="fab-group">
-      <button class="fab fab-publish" @click="openPublishModal">
-        <i class="bi bi-pencil-square"></i>
-      </button>
-      <button class="fab fab-top" @click="scrollToTop">
-        <svg width="24" height="24" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M13 30L25 18L37 30" stroke="#333" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
+    <!-- 结果提示 -->
+    <p v-if="searchWord.trim()" class="wall-search-hint">
+      搜索「{{ searchWord.trim() }}」：{{ feedItems.length }} 条结果
+    </p>
+
+    <!-- 信息流 -->
+    <div class="wall-feed">
+      <div v-if="!wallReady" class="wall-loading">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span>正在加载…</span>
+      </div>
+
+      <div v-else-if="loadError && feedItems.length === 0" class="ui-empty wall-empty">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <p class="ui-empty-title">加载失败</p>
+        <p class="ui-empty-sub">{{ loadError }}</p>
+        <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="refreshAll">重试</button>
+      </div>
+
+      <div v-else-if="feedItems.length === 0" class="ui-empty wall-empty">
+        <i class="bi" :class="emptyIcon" aria-hidden="true"></i>
+        <p class="ui-empty-title">{{ emptyTitle }}</p>
+        <p class="ui-empty-sub">{{ emptySubtitle }}</p>
+        <button
+          v-if="!searchWord.trim()"
+          type="button"
+          class="ui-btn ui-btn--primary ui-btn--sm"
+          @click="filter === 'poll' ? $router.push('/vote') : openPublishModal()"
+        >
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          {{ filter === 'poll' ? '去发起投票' : '发布第一条留言' }}
+        </button>
+      </div>
+
+      <template v-else>
+        <div class="wall-list" ref="messageList">
+          <template v-for="item in feedItems" :key="`${item.kind}-${item.id}`">
+            <PollCard
+              v-if="item.kind === 'poll'"
+              :poll="item.data"
+              :pending="votingPollId === item.data.id"
+              :disabled="!!votingPollId && votingPollId !== item.data.id"
+              @vote="handlePollVote"
+            />
+            <MessageCard
+              v-else
+              :message="item.data"
+              @refresh="refreshSpecificMessage"
+            />
+          </template>
+        </div>
+
+        <div v-if="hasMore && filter !== 'poll'" class="wall-load-more">
+          <button type="button" class="ui-btn" :disabled="loadingMore" @click="loadMore">
+            <span v-if="loadingMore" class="ui-spinner wall-load-spinner" aria-hidden="true"></span>
+            {{ loadingMore ? '加载中…' : '加载更多' }}
+          </button>
+        </div>
+        <p v-else-if="wallReady && feedItems.length > 0" class="wall-end">
+          已经到底啦
+        </p>
+      </template>
     </div>
 
-
-    <!-- 发布模态框 -->
+    <!-- 发布弹窗 -->
     <Modal
       :visible="showPublishModal"
-      :show-close="false"
+      :show-close="true"
       :show-footer="true"
+      title="发布动态"
       @close="closePublishModal"
       @update:visible="handlePublishModalUpdate"
     >
       <template #default>
-        <div class="publish-modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">
-              <i class="bi bi-send me-2"></i>发布新留言
-            </h5>
-          </div>
-          <div class="modal-body">
-            <form @submit.prevent="handlePublish">
-              <textarea
-                v-model="publishText"
-                class="publish-textarea"
-                placeholder="想说什么就说什么..."
-                rows="4"
-              ></textarea>
+        <form class="publish-form" @submit.prevent="handlePublish">
+          <textarea
+            v-model="publishText"
+            class="ui-textarea publish-textarea"
+            placeholder="想说什么就说什么…"
+            rows="4"
+            maxlength="5000"
+          ></textarea>
 
-              <div class="publish-tags">
-                <div class="tags-display">
-                  <span v-for="(tag, index) in publishTags" :key="index" class="tag-badge">
-                    #{{ tag }}
-                    <button type="button" class="tag-remove" @click="removeTag(index)">
-                      <i class="bi bi-x"></i>
-                    </button>
-                  </span>
-                </div>
-                <input
-                  v-model="tagInput"
-                  type="text"
-                  class="tag-input"
-                  placeholder="添加标签（回车或逗号分隔）"
-                  @keydown="handleTagInput"
-                >
-                <div v-if="tagSuggestions.length > 0" class="tag-suggestions">
-                  <span
-                    v-for="tag in tagSuggestions"
-                    :key="tag"
-                    class="tag-suggestion"
-                    @click="addTag(tag)"
-                  >
-                    #{{ tag }}
-                  </span>
-                </div>
-              </div>
-
-              <div class="publish-files">
-                <label for ="file" class="upload-container-header"> 
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> 
-                    <path d="M7 10V9C7 6.23858 9.23858 4 12 4C14.7614 4 17 6.23858 17 9V10C19.2091 10 21 11.7909 21 14C21 15.4806 20.1956 16.8084 19 17.5M7 10C4.79086 10 3 11.7909 3 14C3 15.4806 3.8044 16.8084 5 17.5M7 10C7.43285 10 7.84965 10.0688 8.24006 10.1959M12 12V21M12 12L15 15M12 12L9 15" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path> </g></svg> <p>拖到此处或点击选择文件</p>
-                </label> 
-                <label for="file" class="upload-container-footer"> 
-                  <svg fill="#000000" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"><path d="M15.331 6H8.5v20h15V14.154h-8.169z"></path><path d="M18.153 6h-.009v5.342H23.5v-.002z"></path></g></svg> 
-                  <p>选择文件</p> 
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><g id="SVGRepo_bgCarrier" stroke-width="0"></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round"></g><g id="SVGRepo_iconCarrier"> <path d="M5.16565 10.1534C5.07629 8.99181 5.99473 8 7.15975 8H16.8402C18.0053 8 18.9237 8.9918 18.8344 10.1534L18.142 19.1534C18.0619 20.1954 17.193 21 16.1479 21H7.85206C6.80699 21 5.93811 20.1954 5.85795 19.1534L5.16565 10.1534Z" stroke="#000000" stroke-width="2"></path> <path d="M19.5 5H4.5" stroke="#000000" stroke-width="2" stroke-linecap="round"></path> <path d="M10 3C10 2.44772 10.4477 2 11 2H13C13.5523 2 14 2.44772 14 3V5H10V3Z" stroke="#000000" stroke-width="2"></path> </g></svg>
-                </label> 
-                <input
-                  id="file"
-                  type="file"
-                  multiple
-                  accept="image/*,audio/*,video/*"
-                  @change="handleFileSelect"
-                  ref="fileInput"
-                >
-                <button
-                  type="button"
-                  class="record-btn"
-                  :class="{ 'is-recording': isRecording, 'is-busy': recordBusy && !isRecording }"
-                  :disabled="uploading || (recordBusy && !isRecording)"
-                  @pointerdown.prevent="startRecord"
-                  @contextmenu.prevent
-                  @dragstart.prevent
-                >
-                  <i :class="isRecording ? 'bi bi-stop-circle-fill' : 'bi bi-mic-fill'"></i>
-                  <span v-if="isRecording">录音中 {{ recordSeconds.toFixed(1) }}s</span>
-                  <span v-else-if="recordBusy">生成 MP3 中…</span>
-                  <span v-else>长按录音</span>
+          <!-- 已选标签 -->
+          <div class="publish-block">
+            <div v-if="publishTags.length > 0" class="publish-tags">
+              <span v-for="(tag, index) in publishTags" :key="tag" class="publish-tag">
+                #{{ tag }}
+                <button type="button" class="publish-tag-remove" :aria-label="`移除标签 ${tag}`" @click="removeTag(index)">
+                  <i class="bi bi-x-lg"></i>
                 </button>
-                <div v-if="isRecording" class="record-meter">
-                  <div class="record-meter-bar" :style="{ width: recordPercent + '%' }"></div>
-                </div>
-                <p v-if="isRecording" class="record-tip recording">
-                  松开结束 · 最长 {{ MAX_DURATION }} 秒（{{ recordSeconds.toFixed(1) }} / {{ MAX_DURATION }}）
-                </p>
-                <p v-else class="record-tip">
-                  按住说话，松开自动生成 MP3（{{ MIN_DURATION }}–{{ MAX_DURATION }} 秒）
-                </p>
-                <div v-if="uploadFiles.length > 0" class="file-list">
-                  <div v-for="(file, index) in uploadFiles" :key="index" class="file-item">
-                    <i class="bi bi-file-earmark"></i>
-                    <span>{{ file.name }}</span>
-                    <button type="button" class="file-remove" @click="removeFile(index)">
-                      <i class="bi bi-x"></i>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </div>
-          <div v-if="uploading" class="upload-progress">
-            <div class="progress">
-              <div class="progress-bar" :style="{ width: uploadProgress + '%' }"></div>
+              </span>
             </div>
-            <p>{{ statusText }}</p>
+            <input
+              v-model="tagInput"
+              type="text"
+              class="ui-input publish-tag-input"
+              placeholder="添加标签（回车或逗号分隔）"
+              maxlength="20"
+              @keydown="handleTagInput"
+            >
+            <div v-if="tagSuggestions.length > 0" class="publish-suggestions">
+              <button
+                v-for="tag in tagSuggestions"
+                :key="tag"
+                type="button"
+                class="ui-chip publish-suggestion"
+                @click="addTag(tag)"
+              >
+                #{{ tag }}
+              </button>
+            </div>
           </div>
-        </div>
+
+          <!-- 附件工具条 -->
+          <div class="publish-toolbar">
+            <label for="publish-file" class="ui-btn ui-btn--soft ui-btn--sm publish-tool">
+              <i class="bi bi-paperclip" aria-hidden="true"></i>
+              添加文件
+            </label>
+            <input
+              id="publish-file"
+              ref="fileInput"
+              type="file"
+              multiple
+              :accept="FILE_ACCEPT_ATTRIBUTE"
+              hidden
+              @change="handleFileSelect"
+            >
+            <button
+              type="button"
+              class="ui-btn ui-btn--sm publish-tool record-btn"
+              :class="{ 'is-recording': isRecording, 'is-busy': recordBusy && !isRecording }"
+              :disabled="uploading || (recordBusy && !isRecording)"
+              @pointerdown.prevent="startRecord"
+              @contextmenu.prevent
+              @dragstart.prevent
+            >
+              <i :class="isRecording ? 'bi bi-mic-mute-fill' : 'bi bi-mic-fill'" aria-hidden="true"></i>
+              <span v-if="isRecording">录音中 {{ recordSeconds.toFixed(1) }}s</span>
+              <span v-else-if="recordBusy">生成 MP3 中…</span>
+              <span v-else>长按录音</span>
+            </button>
+            <span class="publish-toolbar-hint">{{ recordTip }}</span>
+          </div>
+
+          <div v-if="isRecording" class="record-meter" aria-hidden="true">
+            <div class="record-meter-bar" :style="{ width: recordPercent + '%' }"></div>
+          </div>
+
+          <!-- 待上传文件 -->
+          <ul v-if="uploadFiles.length > 0" class="publish-file-list">
+            <li v-for="(file, index) in uploadFiles" :key="`${file.name}-${index}`" class="publish-file-item">
+              <i class="bi bi-file-earmark" aria-hidden="true"></i>
+              <span class="publish-file-name">{{ file.name }}</span>
+              <span class="publish-file-size">{{ formatFileSize(file.size) }}</span>
+              <button type="button" class="publish-file-remove" :aria-label="`移除 ${file.name}`" @click="removeFile(index)">
+                <i class="bi bi-x-lg"></i>
+              </button>
+            </li>
+          </ul>
+
+          <!-- 上传进度 -->
+          <div v-if="uploading" class="publish-progress">
+            <div class="publish-progress-bar">
+              <span :style="{ width: uploadProgress + '%' }"></span>
+            </div>
+            <p class="publish-progress-text">{{ statusText }}</p>
+          </div>
+        </form>
       </template>
+
       <template #footer>
-        <button type="button" class="btn btn-secondary" @click="closePublishModal">取消</button>
-        <button type="button" class="btn btn-primary" @click="handlePublish" :disabled="publishing || (!publishText.trim() && uploadFiles.length === 0)">
-          <span v-if="publishing" class="spinner-border spinner-border-sm me-2"></span>
-          发布
+        <button type="button" class="ui-btn" :disabled="publishing" @click="closePublishModal">取消</button>
+        <button
+          type="button"
+          class="ui-btn ui-btn--primary"
+          :disabled="publishing || (!publishText.trim() && uploadFiles.length === 0)"
+          @click="handlePublish"
+        >
+          <span v-if="publishing" class="ui-spinner publish-btn-spinner" aria-hidden="true"></span>
+          {{ publishing ? '发布中…' : '发布' }}
         </button>
       </template>
     </Modal>
@@ -206,11 +250,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, watch, inject } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../services/api'
 import MessageCard from '../components/MessageCard.vue'
+import PollCard from '../components/PollCard.vue'
 import Modal from '../components/Modal.vue'
+import { fetchPolls, submitVote } from '../services/polls'
+import { toast } from '../utils/toast'
+import { FILE_ACCEPT_ATTRIBUTE } from '../utils/fileTypes'
 import {
   MIN_DURATION,
   MAX_DURATION,
@@ -220,20 +268,38 @@ import {
   buildRecordingFile
 } from '../utils/audioRecorder'
 
-const Alert = inject('Alert')
-
 const route = useRoute()
+const router = useRouter()
 
+/* ============================ 信息流状态 ============================ */
 const messages = ref([])
+const polls = ref([])
 const loading = ref(true)
 const loadingMore = ref(false)
 const hasMore = ref(true)
+const loadError = ref('')
 const searchWord = ref('')
 const filter = ref('all')
 const sortBy = ref('newest')
 const pageStart = ref(0)
 const pageSize = 15
+const requestSeq = ref(0)
+const votingPollId = ref('')
+const messageList = ref(null)
 
+const typeFilters = [
+  { value: 'all', label: '全部', icon: 'bi bi-grid' },
+  { value: 'files', label: '图片/视频', icon: 'bi bi-image' },
+  { value: 'poll', label: '投票', icon: 'bi bi-bar-chart' }
+]
+
+const sortOptions = [
+  { value: 'newest', label: '最新', icon: 'bi bi-clock' },
+  { value: 'likes', label: '最热', icon: 'bi bi-fire' },
+  { value: 'dislikes', label: '争议', icon: 'bi bi-chat-square-dots' }
+]
+
+/* ============================ 发布弹窗状态 ============================ */
 const publishText = ref('')
 const publishTags = ref([])
 const tagInput = ref('')
@@ -244,124 +310,210 @@ const uploadProgress = ref(0)
 const statusText = ref('')
 const publishing = ref(false)
 const uploadedFilenames = ref([])
+let pendingUploadFiles = null
 
 const showPublishModal = ref(false)
 const fileInput = ref(null)
-const messageList = ref(null)
-
 const availableTags = ref([])
 
-// 浏览位置相关
+/* ============================ 浏览位置 ============================ */
 const STORAGE_KEY_OF_SCROLL_POSITION = 'wall_scroll_position'
-const STORAGE_KEY_OF_MSG_FILTER = 'wall_msg_filter'
+let scrollRaf = 0
 
-const scrollToTop = () => {
-  window.scrollTo({
-    top: 0,
-    behavior: 'smooth'
+const saveScrollPosition = () => {
+  if (scrollRaf) return
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0
+    try {
+      const scrollTop = window.pageYOffset || document.documentElement.scrollTop || 0
+      localStorage.setItem(STORAGE_KEY_OF_SCROLL_POSITION, String(scrollTop))
+    } catch (error) {
+      /* localStorage 不可用时忽略 */
+    }
   })
 }
 
-const saveScrollPosition = () => {
-  if (messageList.value) {
-    const scrollTop = window.pageYOffset || document.documentElement.scrollTop
-    localStorage.setItem(STORAGE_KEY_OF_SCROLL_POSITION, scrollTop)
-    localStorage.setItem(STORAGE_KEY_OF_MSG_FILTER, {
-      filter: filter.value,
-      sortBy: sortBy.value,
-      searchWord: searchWord.value
-    })
-  }
-}
-
 const restoreScrollPosition = () => {
-  const savedPosition = localStorage.getItem(STORAGE_KEY_OF_SCROLL_POSITION)  
-  const savedFilter = localStorage.getItem(STORAGE_KEY_OF_MSG_FILTER, '{}')
-  if (savedPosition) {
-    nextTick(() => {
-      window.scrollTo(0, parseInt(savedPosition))
-      /*
-      filter.value = JSON.parse(savedFilter).filter || 'all'
-      sortBy.value = JSON.parse(savedFilter).sortBy || 'newest'
-      searchWord.value = JSON.parse(savedFilter).searchWord || ''
-      */
+  let savedPosition = null
+  try {
+    savedPosition = localStorage.getItem(STORAGE_KEY_OF_SCROLL_POSITION)
+  } catch (error) {
+    savedPosition = null
+  }
+  if (savedPosition == null) return
+  const top = parseInt(savedPosition, 10)
+  if (Number.isFinite(top) && top > 0) {
+    requestAnimationFrame(() => window.scrollTo(0, top))
+  }
+  try {
+    localStorage.removeItem(STORAGE_KEY_OF_SCROLL_POSITION)
+  } catch (error) {
+    /* 忽略 */
+  }
+}
 
-      localStorage.removeItem(STORAGE_KEY_OF_MSG_FILTER)
-      localStorage.removeItem(STORAGE_KEY_OF_SCROLL_POSITION)
+/* ============================ 数据加载 ============================ */
+const wallReady = computed(() => !loading.value || messages.value.length > 0 || polls.value.length > 0)
+
+const feedItems = computed(() => {
+  const keyword = String(searchWord.value || '').trim().toLowerCase()
+
+  const items = []
+
+  for (const message of messages.value) {
+    if (!message) continue
+    if (filter.value === 'poll') continue
+    if (filter.value === 'files' && !(Array.isArray(message.files) && message.files.length > 0)) continue
+    items.push({
+      kind: 'message',
+      id: message.id,
+      data: message,
+      createdAt: message.timestamp,
+      hot: Number(message.likes || 0),
+      controversial: Number(message.dislikes || 0)
     })
   }
-}
 
-
-const refreshMessages = async () => {
-  loading.value = true
-  pageStart.value = 0
-  messages.value = []
-  await loadMessages()
-}
-
-const refreshSpecificMessage = async (messageId) => {
-  try {
-    const response = await api.getMessageDetail(messageId);
-    if (response.data) {
-      const updatedMessage = response.data;
-      
-      const index = messages.value.findIndex(msg => msg.id === messageId);
-      if (index !== -1) {
-        // 逐个更新属性而不是替换整个对象
-        const targetMessage = messages.value[index];
-        
-        // 只更新API返回的字段
-        Object.keys(updatedMessage).forEach(key => {
-          targetMessage[key] = updatedMessage[key];
-        });
-        
-        // 确保关键字段存在
-        if (!targetMessage.hasOwnProperty('id')) {
-          targetMessage.id = messageId;
-        }
-        
-        // 触发响应式更新
-        messages.value.splice(index, 1); // 移除
-        messages.value.splice(index, 0, targetMessage); // 重新插入
-      }
-    }
-  } catch (error) {
-    console.error('刷新特定消息失败:', error);
+  for (const poll of polls.value) {
+    if (!poll) continue
+    if (filter.value === 'files') continue
+    const participants = (Number(poll.approve) || 0) + (Number(poll.oppose) || 0)
+    items.push({
+      kind: 'poll',
+      id: poll.id,
+      data: poll,
+      createdAt: poll.createdAt,
+      hot: participants,
+      controversial: participants
+    })
   }
-}
 
+  const matched = keyword
+    ? items.filter((item) => {
+        if (item.kind === 'message') {
+          const text = String(item.data.text || '').toLowerCase()
+          const tags = Array.isArray(item.data.tags) ? item.data.tags : []
+          return text.includes(keyword) || tags.some((tag) => String(tag).toLowerCase().includes(keyword))
+        }
+        return String(item.data.title || '').toLowerCase().includes(keyword)
+      })
+    : items
 
-const loadMessages = async () => {
+  const timestamp = (item) => {
+    const raw = String(item.createdAt || '').replace(' ', 'T')
+    const value = Date.parse(raw)
+    return Number.isFinite(value) ? value : 0
+  }
+
+  if (sortBy.value === 'likes') {
+    matched.sort((a, b) => b.hot - a.hot || timestamp(b) - timestamp(a))
+  } else if (sortBy.value === 'dislikes') {
+    matched.sort((a, b) => b.controversial - a.controversial || timestamp(b) - timestamp(a))
+  } else {
+    matched.sort((a, b) => timestamp(b) - timestamp(a))
+  }
+
+  return matched
+})
+
+const emptyTitle = computed(() => {
+  if (searchWord.value.trim()) return '没有找到相关内容'
+  if (filter.value === 'poll') return '还没有人发起投票'
+  return '还没有动态'
+})
+
+const emptySubtitle = computed(() => {
+  if (searchWord.value.trim()) return '换个关键词试试，或先发布一条动态。'
+  if (filter.value === 'poll') return '来发起第一个校园投票吧。'
+  return '来发布第一条留言，抢占第一楼。'
+})
+
+const emptyIcon = computed(() => {
+  if (searchWord.value.trim()) return 'bi-search'
+  if (filter.value === 'poll') return 'bi-bar-chart'
+  return 'bi-inbox'
+})
+
+const loadMessages = async ({ start = 0, replace = false } = {}) => {
+  const seq = ++requestSeq.value
   try {
     const response = await api.getMessages({
       s: sortBy.value,
       w: searchWord.value,
-      f: filter.value,
-      start: pageStart.value,
-      end: pageStart.value + pageSize
+      f: filter.value === 'files' ? 'files' : 'all',
+      start,
+      end: start + pageSize
     })
-    if (response.data) {
-      const newMessages = response.data.data || []
-      messages.value = [...messages.value, ...newMessages]
-      hasMore.value = newMessages.length === pageSize
-    }
+    if (seq !== requestSeq.value) return false
+
+    const payload = response.data && Array.isArray(response.data.data) ? response.data.data : []
+    const existingIds = replace ? new Set() : new Set(messages.value.map((msg) => msg.id))
+    const fresh = payload.filter((msg) => msg && !existingIds.has(msg.id))
+    messages.value = replace ? fresh : [...messages.value, ...fresh]
+    pageStart.value = start
+
+    const total = Number(response.data && response.data.total)
+    hasMore.value = Number.isFinite(total) ? messages.value.length < total : payload.length === pageSize
+    loadError.value = ''
+    return true
   } catch (error) {
-    console.error('加载留言失败:', error)
+    if (seq !== requestSeq.value) return false
+    loadError.value = (error && error.message) || '加载失败，请稍后重试'
+    toast.error(loadError.value)
+    return false
   } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (seq === requestSeq.value) {
+      loading.value = false
+      loadingMore.value = false
+    }
+  }
+}
+
+const loadPolls = async () => {
+  try {
+    polls.value = await fetchPolls()
+  } catch (error) {
+    console.error('加载投票失败:', error)
+  }
+}
+
+const refreshMessages = async () => {
+  loading.value = true
+  loadingMore.value = false
+  loadError.value = ''
+  pageStart.value = 0
+  await loadMessages({ start: 0, replace: true })
+}
+
+const refreshAll = async () => {
+  loading.value = true
+  await Promise.all([loadMessages({ start: 0, replace: true }), loadPolls()])
+}
+
+const refreshSpecificMessage = async (messageId) => {
+  try {
+    const response = await api.getMessageDetail(messageId)
+    const data = response.data || {}
+    if (!data.success || !data.message) {
+      toast.error('刷新失败: ' + (data.error || '未获取到留言数据'))
+      return
+    }
+    const targetMessage = messages.value.find((msg) => msg.id === messageId)
+    if (!targetMessage) return
+    Object.assign(targetMessage, data.message)
+  } catch (error) {
+    toast.error('刷新失败: ' + ((error && error.message) || '网络异常'))
   }
 }
 
 const loadMore = async () => {
-  if (loadingMore.value || !hasMore.value) return
+  if (loading.value || loadingMore.value || !hasMore.value) return
   loadingMore.value = true
-  pageStart.value += pageSize
-  await loadMessages()
+  await loadMessages({ start: pageStart.value + pageSize })
 }
 
 const handleSearch = () => {
+  searchWord.value = searchWord.value.trim()
   refreshMessages()
 }
 
@@ -370,8 +522,34 @@ const clearSearch = () => {
   refreshMessages()
 }
 
+const setFilter = (value) => {
+  if (filter.value === value) return
+  filter.value = value
+  refreshMessages()
+}
 
+const setSort = (value) => {
+  if (sortBy.value === value) return
+  sortBy.value = value
+  refreshMessages()
+}
 
+const handlePollVote = async (pollId, choice) => {
+  if (votingPollId.value) return
+  votingPollId.value = pollId
+  try {
+    const updated = await submitVote(pollId, choice)
+    const index = polls.value.findIndex((poll) => poll.id === pollId)
+    if (index >= 0) polls.value[index] = updated
+    toast.success('投票成功')
+  } catch (error) {
+    toast.error((error && error.message) || '投票失败')
+  } finally {
+    votingPollId.value = ''
+  }
+}
+
+/* ============================ 标签 ============================ */
 const handleTagInput = (event) => {
   if (event.key === 'Enter' || event.key === ',') {
     event.preventDefault()
@@ -379,29 +557,56 @@ const handleTagInput = (event) => {
     if (tag && !publishTags.value.includes(tag)) {
       publishTags.value.push(tag)
       tagInput.value = ''
+      tagSuggestions.value = []
     }
   } else {
     showSuggestionTags(tagInput.value)
   }
 }
 
-const showSuggestionTags = async (input) => {
-  if (!input) {
+const applyTagSuggestions = (input) => {
+  const keyword = String(input || '').trim().toLowerCase()
+  if (!keyword) {
     tagSuggestions.value = []
     return
   }
-  try {
-    const response = await api.getTags()
-    if (response.data) {
-      availableTags.value = response.data || []
-      tagSuggestions.value = availableTags.value.filter(tag =>
-        tag.toLowerCase().includes(input.toLowerCase()) &&
-        !publishTags.value.includes(tag)
-      ).slice(0, 5)
-    }
-  } catch (error) {
-    console.error('获取标签失败:', error)
+  tagSuggestions.value = availableTags.value
+    .filter((tag) => typeof tag === 'string' &&
+      tag.toLowerCase().includes(keyword) &&
+      !publishTags.value.includes(tag))
+    .slice(0, 5)
+}
+
+let tagSuggestTimer = null
+let tagSuggestErrorNotified = false
+
+const showSuggestionTags = (input) => {
+  const keyword = String(input || '').trim()
+  if (tagSuggestTimer) {
+    clearTimeout(tagSuggestTimer)
+    tagSuggestTimer = null
   }
+  if (!keyword) {
+    tagSuggestions.value = []
+    return
+  }
+  if (availableTags.value.length > 0) {
+    applyTagSuggestions(keyword)
+    return
+  }
+  tagSuggestTimer = setTimeout(async () => {
+    tagSuggestTimer = null
+    try {
+      const response = await api.getTags()
+      availableTags.value = Array.isArray(response.data) ? response.data : []
+      applyTagSuggestions(keyword)
+    } catch (error) {
+      if (!tagSuggestErrorNotified) {
+        tagSuggestErrorNotified = true
+        toast.error('标签联想加载失败，可继续手动输入标签')
+      }
+    }
+  }, 250)
 }
 
 const addTag = (tag) => {
@@ -416,24 +621,88 @@ const removeTag = (index) => {
   publishTags.value.splice(index, 1)
 }
 
+/* ============================ 上传 ============================ */
+const CHUNK_SIZE = 5 * 1024 * 1024
+const MAX_FILE_SIZE = 100 * 1024 * 1024
+const MAX_UPLOAD_FILES = 9
+
+const resetUploadCache = () => {
+  uploadedFilenames.value = []
+  pendingUploadFiles = null
+}
+
+const formatFileSize = (size) => {
+  if (!Number.isFinite(size)) return ''
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(0)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+
 const handleFileSelect = (event) => {
-  const files = Array.from(event.target.files)
-  uploadFiles.value = [...uploadFiles.value, ...files]
+  const input = event.target
+  const files = Array.from((input && input.files) || [])
+  if (input) input.value = ''
+  if (files.length === 0) return
+
+  const accepted = []
+  let rejectedBySize = 0
+  let rejectedByCount = 0
+  for (const file of files) {
+    if (uploadFiles.value.length + accepted.length >= MAX_UPLOAD_FILES) {
+      rejectedByCount += 1
+      continue
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      rejectedBySize += 1
+      continue
+    }
+    accepted.push(file)
+  }
+
+  if (rejectedBySize > 0) {
+    toast.warning(`${rejectedBySize} 个文件超过 ${Math.round(MAX_FILE_SIZE / 1024 / 1024)}MB，已跳过`)
+  }
+  if (rejectedByCount > 0) {
+    toast.warning(`一次最多上传 ${MAX_UPLOAD_FILES} 个文件，${rejectedByCount} 个已跳过`)
+  }
+  if (accepted.length > 0) {
+    uploadFiles.value = [...uploadFiles.value, ...accepted]
+    resetUploadCache()
+  }
 }
 
 const removeFile = (index) => {
   uploadFiles.value.splice(index, 1)
+  resetUploadCache()
 }
 
-// 文件上传配置
-const CHUNK_SIZE = 5 * 1024 * 1024 // 5MB 分片大小
-const MAX_FILE_SIZE = 100 * 1024 * 1024 // 100MB 最大文件大小
+const updateUploadProgress = (doneBytes, totalBytes, fileName) => {
+  const percent = totalBytes > 0 ? Math.min(99, Math.round((doneBytes / totalBytes) * 100)) : 0
+  uploadProgress.value = percent
+  statusText.value = fileName ? `上传 ${fileName}: ${percent}%` : `上传中: ${percent}%`
+}
 
-// 分片上传单个文件
-const uploadFileChunked = async (file) => {
+const uploadChunkWithRetry = async (formData) => {
+  const MAX_RETRIES = 2
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await api.chunkedUpload(formData, { timeout: 120000 })
+      if (!response.data || !response.data.success) {
+        throw new Error((response.data && response.data.error) || '分片上传失败')
+      }
+      return response
+    } catch (error) {
+      if (attempt >= MAX_RETRIES) throw error
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 1000 : 2000))
+    }
+  }
+}
+
+const uploadFileChunked = async (file, uploadedBeforeBytes = 0, totalBytes = 0) => {
   const fileKey = `${Date.now()}_${file.name}`
   const totalChunks = Math.ceil(file.size / CHUNK_SIZE)
-  const uploadedFilenames = []
+  const mergedFilenames = []
+  const bytesTotal = totalBytes > 0 ? totalBytes : file.size
 
   for (let i = 0; i < totalChunks; i++) {
     const start = i * CHUNK_SIZE
@@ -447,56 +716,39 @@ const uploadFileChunked = async (file) => {
     formData.append('fileKey', fileKey)
     formData.append('originalName', file.name)
 
-    try {
-      const response = await api.chunkedUpload(formData)
-      if (response.data.success) {
-        uploadProgress.value = Math.round(((i + 1) / totalChunks) * 100)
-        statusText.value = `上传 ${file.name}: ${uploadProgress.value}%`
-      } else {
-        throw new Error(response.data.error || '分片上传失败')
-      }
-    } catch (error) {
-      console.error('分片上传失败:', error)
-      throw error
-    }
+    await uploadChunkWithRetry(formData)
+
+    const doneBytes = uploadedBeforeBytes + Math.min((i + 1) * CHUNK_SIZE, file.size)
+    updateUploadProgress(doneBytes, bytesTotal, file.name)
   }
 
-  // 合并分片
-  try {
-    const mergeResponse = await api.mergeChunks({ fileKey })
-    if (mergeResponse.data.success) {
-      uploadedFilenames.push(...mergeResponse.data.filenames)
-    } else {
-      throw new Error(mergeResponse.data.error || '合并文件失败')
-    }
-  } catch (error) {
-    console.error('合并文件失败:', error)
-    throw error
+  const mergeResponse = await api.mergeChunks({ fileKey })
+  if (mergeResponse.data && mergeResponse.data.success) {
+    mergedFilenames.push(...(mergeResponse.data.filenames || []))
+  } else {
+    throw new Error((mergeResponse.data && mergeResponse.data.error) || '合并文件失败')
   }
 
-  return uploadedFilenames
+  return mergedFilenames
 }
 
-// 直接上传单个文件
-const uploadFileDirect = async (file) => {
+const uploadFileDirect = async (file, uploadedBeforeBytes = 0, totalBytes = 0) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('originalName', file.name)
 
-  try {
-    const response = await api.directUpload(formData)
-    if (response.data.success) {
-      return response.data.filenames
-    } else {
-      throw new Error(response.data.error || '文件上传失败')
-    }
-  } catch (error) {
-    console.error('文件上传失败:', error)
-    throw error
+  const response = await api.directUpload(formData, { timeout: 120000 })
+  if (response.data && response.data.success) {
+    updateUploadProgress(
+      uploadedBeforeBytes + file.size,
+      totalBytes > 0 ? totalBytes : file.size,
+      file.name
+    )
+    return response.data.filenames || []
   }
+  throw new Error((response.data && response.data.error) || '文件上传失败')
 }
 
-// 上传所有文件
 const uploadAllFiles = async () => {
   if (uploadFiles.value.length === 0) return []
 
@@ -504,37 +756,37 @@ const uploadAllFiles = async () => {
   uploadProgress.value = 0
   uploadedFilenames.value = []
 
+  const totalBytes = uploadFiles.value.reduce((sum, file) => sum + file.size, 0)
+  let uploadedBytes = 0
+
   try {
     for (let i = 0; i < uploadFiles.value.length; i++) {
       const file = uploadFiles.value[i]
       statusText.value = `正在上传 ${i + 1}/${uploadFiles.value.length}: ${file.name}`
 
-      // 根据文件大小选择上传方式
-      let filenames
-      if (file.size > CHUNK_SIZE) {
-        filenames = await uploadFileChunked(file)
-      } else {
-        filenames = await uploadFileDirect(file)
-      }
+      const filenames = file.size > CHUNK_SIZE
+        ? await uploadFileChunked(file, uploadedBytes, totalBytes)
+        : await uploadFileDirect(file, uploadedBytes, totalBytes)
 
-      uploadedFilenames.value.push(...filenames)
+      uploadedBytes += file.size
+      uploadedFilenames.value.push(...(filenames || []))
     }
 
-    statusText.value = '上传完成!'
+    uploadProgress.value = 100
+    statusText.value = '上传完成'
     return uploadedFilenames.value
   } catch (error) {
-    console.error('文件上传失败:', error)
-    statusText.value = '上传失败: ' + (error.message || '未知错误')
+    statusText.value = '上传失败: ' + ((error && error.message) || '未知错误')
     throw error
   } finally {
     uploading.value = false
   }
 }
 
-// ==================== 一键录音（长按录制，松开结束，自动生成 mp3） ====================
+/* ============================ 一键录音 ============================ */
 const isRecording = ref(false)
 const recordSeconds = ref(0)
-const recordBusy = ref(false) // 正在申请麦克风 / 正在编码 mp3
+const recordBusy = ref(false)
 let recorderHandle = null
 let recordTicker = null
 let recordAutoStop = null
@@ -542,6 +794,13 @@ let recordAutoStop = null
 const recordPercent = computed(() =>
   Math.min(100, (recordSeconds.value / MAX_DURATION) * 100)
 )
+
+const recordTip = computed(() => {
+  if (isRecording.value) {
+    return `松开结束 · 最长 ${MAX_DURATION} 秒（${recordSeconds.value.toFixed(1)} / ${MAX_DURATION}）`
+  }
+  return `长按录音，松开自动生成 MP3（${MIN_DURATION}–${MAX_DURATION} 秒）`
+})
 
 const detachRecordListeners = () => {
   window.removeEventListener('pointerup', handleGlobalPointerUp, true)
@@ -560,31 +819,42 @@ const clearRecordTimers = () => {
   }
 }
 
+let pointerReleased = false
+
 function handleGlobalPointerUp () {
-  // 手指/鼠标在哪里松开都能结束录音，不必停在按钮上
+  pointerReleased = true
   if (isRecording.value) finishRecording(false)
 }
 
-// 长按开始
 const startRecord = async () => {
   if (isRecording.value || recordBusy.value || uploading.value) return
   if (!isRecordingSupported()) {
-    Alert.showTopRightAlert('当前浏览器不支持录音，请用最新版 Chrome / Edge / Safari', 'warning', '提示')
+    toast.warning('当前浏览器不支持录音，请用最新版 Chrome / Edge / Safari')
     return
   }
+
+  pointerReleased = false
+  window.addEventListener('pointerup', handleGlobalPointerUp, true)
+  window.addEventListener('pointercancel', handleGlobalPointerUp, true)
+  window.addEventListener('blur', handleGlobalPointerUp, true)
 
   recordBusy.value = true
   try {
     recorderHandle = await startRecording()
   } catch (error) {
+    detachRecordListeners()
     recorderHandle = null
     recordBusy.value = false
     const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError')
-    Alert.showTopRightAlert(
-      denied ? '麦克风权限被拒绝，请在浏览器里允许麦克风后重试' : `无法开始录音：${(error && error.message) || '未知错误'}`,
-      'error',
-      '录音失败'
+    toast.error(
+      denied ? '麦克风权限被拒绝，请在浏览器里允许麦克风后重试' : `无法开始录音：${(error && error.message) || '未知错误'}`
     )
+    return
+  }
+
+  if (pointerReleased) {
+    cancelRecording()
+    toast.warning('录音已取消（松开太快）')
     return
   }
 
@@ -594,15 +864,9 @@ const startRecord = async () => {
   recordTicker = setInterval(() => {
     recordSeconds.value = recorderHandle ? recorderHandle.elapsed : 0
   }, 100)
-  // 到最长时长自动停止（仍然把录到的内容保留下来）
   recordAutoStop = setTimeout(() => finishRecording(true), MAX_DURATION * 1000)
-
-  window.addEventListener('pointerup', handleGlobalPointerUp, true)
-  window.addEventListener('pointercancel', handleGlobalPointerUp, true)
-  window.addEventListener('blur', handleGlobalPointerUp, true)
 }
 
-// 松开结束
 const finishRecording = async (autoStopped) => {
   if (!isRecording.value || !recorderHandle) return
 
@@ -616,28 +880,25 @@ const finishRecording = async (autoStopped) => {
   try {
     const { blob, duration } = await handle.stop()
     if (duration < MIN_DURATION) {
-      Alert.showTopRightAlert(`录音太短（${duration.toFixed(1)} 秒），至少需要 ${MIN_DURATION} 秒`, 'warning', '提示')
+      toast.warning(`录音太短（${duration.toFixed(1)} 秒），至少需要 ${MIN_DURATION} 秒`)
       return
     }
     const mp3 = await encodeToMp3(blob)
     uploadFiles.value = [...uploadFiles.value, buildRecordingFile(mp3)]
-    Alert.showTopRightAlert(
+    resetUploadCache()
+    toast.success(
       autoStopped
         ? `已录满 ${MAX_DURATION} 秒并自动停止，录音已加入文件列表`
-        : `录音已加入文件列表（${duration.toFixed(1)} 秒）`,
-      'success',
-      '录音完成'
+        : `录音已加入文件列表（${duration.toFixed(1)} 秒）`
     )
   } catch (error) {
-    console.error('录音处理失败:', error)
-    Alert.showTopRightAlert(`录音处理失败：${(error && error.message) || '未知错误'}`, 'error', '录音失败')
+    toast.error(`录音处理失败：${(error && error.message) || '未知错误'}`)
   } finally {
     recordBusy.value = false
     recordSeconds.value = 0
   }
 }
 
-// 放弃录音（关窗/卸载时调用，直接释放麦克风）
 const cancelRecording = () => {
   clearRecordTimers()
   detachRecordListeners()
@@ -650,56 +911,56 @@ const cancelRecording = () => {
   recordSeconds.value = 0
 }
 
-// 处理发布留言
+/* ============================ 发布 ============================ */
+const sameFileList = (a, b) => {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  return a.every((file, index) => file === b[index])
+}
+
 const handlePublish = async () => {
   if (publishing.value) return
-
-  // 验证输入
   if (!publishText.value.trim() && uploadFiles.value.length === 0) {
-    Alert.showTopRightAlert('请输入留言内容或上传文件', 'warning', '提示')
+    toast.warning('请输入留言内容或上传文件')
     return
   }
 
   publishing.value = true
 
   try {
-    // 先上传文件
     let filenames = []
     if (uploadFiles.value.length > 0) {
-      filenames = await uploadAllFiles()
+      if (pendingUploadFiles && sameFileList(pendingUploadFiles, uploadFiles.value) && uploadedFilenames.value.length > 0) {
+        filenames = uploadedFilenames.value
+      } else {
+        filenames = await uploadAllFiles()
+        pendingUploadFiles = [...uploadFiles.value]
+      }
     }
 
-    // 提交留言
     const response = await api.submitMessage({
       text: publishText.value.trim(),
       tags: publishTags.value.join(','),
-      filenames: filenames
+      filenames
     })
 
-    if (response.data.success) {
-      // 重置表单
-      publishText.value = ''
-      publishTags.value = []
-      uploadFiles.value = []
-      uploadedFilenames.value = []
-      tagInput.value = ''
-      uploadProgress.value = 0
-      statusText.value = ''
-
-      // 关闭模态框
-      closePublishModal()
-
-      // 刷新留言列表
-      await refreshMessages()
-
-      // 显示成功提示
-      Alert.showCenterAlert('发布成功!', 'success', '成功', 1500)
-    } else {
-      throw new Error(response.data.error || '发布失败')
+    if (!response.data || !response.data.success) {
+      throw new Error((response.data && response.data.error) || '发布失败')
     }
+
+    publishText.value = ''
+    publishTags.value = []
+    uploadFiles.value = []
+    resetUploadCache()
+    tagInput.value = ''
+    tagSuggestions.value = []
+    uploadProgress.value = 0
+    statusText.value = ''
+
+    closePublishModal()
+    await refreshMessages()
+    toast.center('发布成功!', 'success', '成功', 1500)
   } catch (error) {
-    console.error('发布失败:', error)
-    Alert.showTopRightAlert('发布失败: ' + (error.message || '未知错误'), 'warning', '错误')
+    toast.error('发布失败: ' + ((error && error.message) || '未知错误'))
   } finally {
     publishing.value = false
   }
@@ -717,721 +978,385 @@ const handlePublishModalUpdate = (newVal) => {
   showPublishModal.value = newVal
 }
 
-// 监听全局发布模态框打开事件
 const handleOpenPublishModal = () => {
   showPublishModal.value = true
 }
 
-onMounted(() => {
-  if (route.query.s) sortBy.value = route.query.s
-  if (route.query.w) searchWord.value = route.query.w
-  if (route.query.f) filter.value = route.query.f
-
-  loadMessages().then(() => {
-    restoreScrollPosition()
-  })
-
-  // 监听滚动事件保存位置
-  window.addEventListener('scroll', saveScrollPosition)
-  
-  // 监听全局发布模态框打开事件
+/* ============================ 生命周期 ============================ */
+onMounted(async () => {
+  // 先注册全局监听：AppShell 在跳转到 /wall 后会立刻派发 open-publish-modal，
+  // 若等数据加载完再注册，事件就被错过了（表现为从其它页点“发布”只跳转不弹窗）
   window.addEventListener('open-publish-modal', handleOpenPublishModal)
+  window.addEventListener('scroll', saveScrollPosition, { passive: true })
+
+  if (route.query.s && ['newest', 'likes', 'dislikes'].includes(route.query.s)) sortBy.value = route.query.s
+  if (route.query.w) searchWord.value = String(route.query.w)
+  if (route.query.f && ['all', 'files', 'poll'].includes(route.query.f)) filter.value = route.query.f
+
+  // 从其它页面点“发布”：AppShell 会用 ?publish=1 跳转过来
+  if (String(route.query.publish || '') === '1') {
+    showPublishModal.value = true
+    const query = { ...route.query }
+    delete query.publish
+    router.replace({ path: route.path, query })
+  }
+
+  await Promise.all([loadMessages({ start: 0, replace: true }), loadPolls()])
+  restoreScrollPosition()
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', saveScrollPosition)
   window.removeEventListener('open-publish-modal', handleOpenPublishModal)
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+  if (tagSuggestTimer) {
+    clearTimeout(tagSuggestTimer)
+    tagSuggestTimer = null
+  }
   cancelRecording()
 })
 </script>
 
 <style scoped>
-:root {
-  --primary-color: #FF0073;
-  --primary-light: rgba(255, 0, 115, 0.1);
-  --primary-dark: #CC005C;
-}
-
 .wall-page {
-  width: 100%;
+  padding-top: 36px;
 }
 
-/* 筛选栏 */
-.filter-bar {
-  display: flex;
-  gap: 20px;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-}
-
-.search-form {
-  flex: 1;
-  min-width: 250px;
-}
-
-.search-input-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  background: var(--card-bg, white);
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  padding: 12px 16px;
-  transition: border-color 0.3s;
-}
-
-.search-input-wrapper:focus-within {
-  border-color: var(--primary-color);
-}
-
-.search-input-wrapper i {
-  color: #999;
-  font-size: 1.1rem;
-}
-
-.search-input {
-  flex: 1;
-  border: none;
-  outline: none;
-  font-size: 1rem;
-  padding: 0 12px;
-  background: transparent;
-  color: var(--text-primary, #333);
-}
-
-.search-clear {
-  background: none;
-  border: none;
-  color: #999;
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
-  align-items: center;
-}
-
-.search-clear:hover {
-  color: var(--primary-color);
-}
-
-.filter-options {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.filter-select {
-  padding: 10px 16px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  background: var(--card-bg, white);
-  font-size: 0.95rem;
-  cursor: pointer;
-  transition: border-color 0.3s;
-  color: var(--text-primary, #333);
-}
-
-.filter-select:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-.btn-refresh {
-  padding: 10px 20px;
-  background: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  cursor: pointer;
-  font-size: 0.95rem;
-  transition: all 0.3s;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.btn-refresh:hover {
-  background: var(--primary-dark);
-  transform: translateY(-1px);
-}
-
-.btn-refresh:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 搜索结果 */
-.search-result {
-  padding: 16px;
-  background: var(--primary-light);
-  border-radius: 10px;
-  margin-bottom: 20px;
-  color: #666;
-  font-size: 0.95rem;
-}
-
-.search-result strong {
-  color: var(--primary-color);
-}
-
-/* 留言容器 */
-.messages-container {
-  min-height: 400px;
-}
-
-.loading-state,
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  color: #999;
-}
-
-.loading-state i,
-.empty-state i {
-  font-size: 4rem;
-  margin-bottom: 20px;
-  color: #ddd;
-}
-
-.empty-state p {
-  font-size: 1.1rem;
-  margin-bottom: 24px;
-}
-
-.btn-create {
-  padding: 12px 24px;
-  background: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  cursor: pointer;
-  font-size: 1rem;
-  transition: all 0.3s;
-}
-
-.btn-create:hover {
-  background: var(--primary-dark);
-  transform: translateY(-2px);
-}
-
-.message-list {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.load-more {
-  text-align: center;
-  padding: 20px;
-}
-
-.btn-load-more {
-  padding: 12px 32px;
-  background: var(--card-bg, white);
-  color: var(--primary-color);
-  border: 2px solid var(--primary-color);
-  border-radius: 10px;
-  cursor: pointer;
-  font-size: 1rem;
-  font-weight: 600;
-  transition: all 0.3s;
-}
-
-.btn-load-more:hover {
-  background: var(--primary-light);
-}
-
-/* FAB 按钮组容器 */
-.fab-group {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  display: flex;
-  flex-direction: column-reverse; /* 让发布按钮在底部，向上按钮在顶部 */
-  gap: 10px;
-  z-index: 1000;
-}
-
-.fab {
-  width: 60px;
-  height: 60px;
-  background: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  font-size: 1.5rem;
-  box-shadow: 0 4px 20px rgba(255, 0, 115, 0.4);
-  transition: all 0.3s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  z-index: 1000;
-  margin-top: 20px;
-}
-
-.fab:hover {
-  background: var(--primary-dark);
-  transform: translateY(-3px) scale(1.1);
-  box-shadow: 0 6px 25px rgba(255, 0, 115, 0.5);
-}
-
-/* 向上按钮特有样式 */
-.fab-top {
-  width: 60px;
-  height: 60px;
-  font-size: 1.25rem;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-  transform: translateY(20px);
-}
-
-
-.fab-top:hover {
-  background: var(--primary-dark, #5a6268);
-  transform: translateY(-2px) scale(1.1);
-  box-shadow: 0 6px 16px rgba(0,0,0,0.2);
-}
-
-.fab-publish {
-  background: var(--primary-color);
-}
-
-
-/* 发布模态框 */
-.publish-modal-content {
-  display: flex;
-  flex-direction: column;
-  max-width: 80vh;
-  max-height: 80vh;
-
-  min-width: 50vh;
-
-
-
-  
-  border-radius: 16px;
-}
-
-.publish-modal-content .modal-header {
-  background: var(--card-bg, white);
-  padding: 16px 20px;
-}
-
-.publish-modal-content .modal-title {
-  
-  color: var(--primary-color);
-  font-weight: 600;
-  font-size: 1.2rem;
-  margin: 0;
-}
-
-.publish-modal-content .modal-body {
-  background: var(--card-bg, white);
-  padding: 20px;
-}
-
-.publish-modal-footer {
-  background: var(--card-bg, white);
-}
-
-
-.publish-textarea {
-  width: 100%;
-  padding: 16px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  font-size: 1rem;
-  resize: none;
-  margin-bottom: 20px;
-  transition: border-color 0.3s;
-  background: var(--input-bg, #f5f5f5);
-}
-
-.publish-textarea:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-.publish-tags {
-  margin-bottom: 20px;
-}
-
-.tags-display {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+/* 搜索 & 筛选 */
+.wall-search {
   margin-bottom: 12px;
 }
 
-.tag-badge {
+.search-clear {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--primary-light);
-  color: var(--primary-color);
-  border-radius: 20px;
-  font-size: 0.9rem;
-  font-weight: 500;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 15px;
 }
 
-.tag-remove {
-  background: none;
-  border: none;
-  color: var(--primary-color);
-  cursor: pointer;
-  padding: 2px;
+.search-clear:hover {
+  color: var(--ui-ink);
+}
+
+.wall-filters {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
 
-.tag-remove:hover {
+.wall-search-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+/* 信息流 */
+.wall-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wall-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wall-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 72px 16px;
+  color: var(--ui-ink-3);
+  font-size: 14px;
+}
+
+.wall-empty {
+  padding: 72px 24px;
+}
+
+.wall-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 4px;
+}
+
+.wall-load-more .ui-btn {
+  min-width: 140px;
+}
+
+.wall-load-spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+}
+
+.wall-end {
+  text-align: center;
+  padding: 18px 0 4px;
+  color: var(--ui-ink-3);
+  font-size: 12.5px;
+}
+
+.spin {
+  animation: ui-spin 900ms linear infinite;
+}
+
+/* ============================ 发布弹窗 ============================ */
+.publish-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.publish-textarea {
+  min-height: 110px;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.publish-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.publish-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.publish-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-text);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.publish-tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: currentColor;
+  font-size: 9px;
   opacity: 0.7;
 }
 
-.tag-input {
-  width: 100%;
-  padding: 12px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  font-size: 0.95rem;
-  transition: border-color 0.3s;
-  background: var(--input-bg, #f5f5f5);
+.publish-tag-remove:hover {
+  opacity: 1;
 }
 
-.tag-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-.tag-suggestions {
+.publish-suggestions {
   display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+}
+
+.publish-suggestion {
+  height: 28px;
+  background: var(--ui-surface-2);
+}
+
+.publish-toolbar {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  flex-wrap: wrap;
 }
 
-.tag-suggestion {
-  padding: 6px 12px;
-  background: #f0f0f0;
-  color: #666;
-  border-radius: 15px;
-  font-size: 0.85rem;
+.publish-tool {
   cursor: pointer;
-  transition: all 0.3s;
-}
-
-.tag-suggestion:hover {
-  background: var(--primary-light);
-  color: var(--primary-color);
-}
-
-.publish-files {
-  height: auto;
-  width: 100%;
-  border-radius: 10px;
-  box-shadow: 4px 4px 30px rgba(0, 0, 0, .2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px;
-  gap: 5px;
-  background-color: rgba(0, 110, 255, 0.041);
-
-
-}
-
-.publish-files i {
-  font-size: 4rem;
-  color: var(--primary-color);
-}
-
-.publish-files .upload-container-header {
-  flex: 1;
-  width: 100%;
-  border: 2px dashed var(--primary-color, #e0e0e0);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-
-  height: 160px;
-}
-.upload-container-header svg {
-  height: 100px;
-}
-
-.upload-container-header p {
-  text-align: center;
-  color: black;
-}
-
-.upload-container-footer {
-  background-color: rgba(0, 110, 255, 0.075);
-  width: 100%;
-  height: 40px;
-  padding: 8px;
-  border-radius: 10px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  color: black;
-  border: none;
-}
-
-.upload-container-footer svg {
-  height: 130%;
-  fill: var(--primary-color);
-  background-color: rgba(70, 66, 66, 0.103);
-  border-radius: 50%;
-  padding: 2px;
-  cursor: pointer;
-  box-shadow: 0 2px 30px rgba(0, 0, 0, 0.205);
-}
-
-.upload-container-footer p {
-  flex: 1;
-  text-align: center;
-}
-
-.publish-files input {
-  display: none;
-}
-
-/* ==================== 一键录音 ==================== */
-.record-btn {
-  width: 100%;
-  height: 40px;
-  margin-top: 8px;
-  padding: 8px;
-  border: none;
-  border-radius: 10px;
-  background-color: var(--primary-light, rgba(255, 0, 115, 0.1));
-  color: var(--primary-color);
-  font-weight: 600;
-  font-size: 0.95rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  touch-action: none; /* 长按时不要触发页面滚动/长按菜单 */
-  transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s;
-}
-
-.record-btn i {
-  font-size: 1.15rem;
-}
-
-.record-btn:hover:not(:disabled) {
-  background-color: rgba(255, 0, 115, 0.18);
+  margin: 0;
 }
 
 .record-btn.is-recording {
-  background-color: #e53935;
-  color: #fff;
-  transform: scale(0.99);
-  animation: record-pulse 1.1s ease-in-out infinite;
+  background: var(--ui-bad-soft);
+  border-color: transparent;
+  color: var(--ui-bad);
 }
 
-.record-btn.is-busy,
-.record-btn:disabled {
-  opacity: 0.65;
-  cursor: progress;
-}
-
-@keyframes record-pulse {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(229, 57, 53, 0.15); }
-  50% { box-shadow: 0 0 0 9px rgba(229, 57, 53, 0.05); }
+.publish-toolbar-hint {
+  font-size: 12px;
+  color: var(--ui-ink-3);
 }
 
 .record-meter {
   height: 4px;
-  margin-top: 6px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--ui-surface-3);
   overflow: hidden;
 }
 
 .record-meter-bar {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--primary-color), #e53935);
-  transition: width 0.1s linear;
+  background: var(--ui-brand);
+  transition: width 100ms linear;
 }
 
-.record-tip {
-  margin: 6px 0 0;
-  font-size: 0.78rem;
-  color: var(--text-secondary, #888);
-  text-align: center;
-}
-
-.record-tip.recording {
-  color: #e53935;
-  font-weight: 600;
-}
-
-
-.file-upload-label {
-  display: block;
-  padding: 30px;
-  border: 2px dashed var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.3s;
-}
-
-.file-upload-label:hover {
-  border-color: var(--primary-color);
-  background: var(--primary-light);
-}
-
-.file-upload-label i {
-  display: block;
-  font-size: 2rem;
-  color: var(--primary-color);
-  margin-bottom: 10px;
-}
-
-.file-upload-label span {
-  display: block;
-  font-weight: 600;
-  color: #333;
-  margin-bottom: 5px;
-}
-
-.file-upload-label small {
-  color: #999;
-}
-
-.file-upload-label input {
-  display: none;
-}
-
-.file-list {
+.publish-file-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-
-  width: 100%;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.file-item {
+.publish-file-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  background: var(--bg-color, #f5f5f5);
-  border-radius: 8px;
-  border: 1px solid var(--border-color, #e0e0e0);
-
-  width: 100%;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface-2);
+  font-size: 13px;
+  color: var(--ui-ink-2);
 }
 
-.file-item i {
-  color: var(--primary-color);
-  font-size: 1.1rem;
+.publish-file-item i {
+  font-size: 15px;
+  flex-shrink: 0;
 }
 
-.file-item span {
+.publish-file-name {
   flex: 1;
-  font-size: 0.9rem;
-  color: var(--text-primary, #333);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.file-remove {
-  background: none;
-  border: none;
-  color: var(--text-primary, #333);
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
+.publish-file-size {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.publish-file-remove {
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 10px;
+  flex-shrink: 0;
 }
 
-.file-remove:hover {
-  color: #dc3545;
+.publish-file-remove:hover {
+  background: var(--ui-surface-3);
+  color: var(--ui-ink);
 }
 
-.upload-progress {
-  padding: 16px;
-  background: var(--bg-color, #f5f5f5);
-  border-top: 1px solid var(--border-color, #e0e0e0);
+.publish-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.upload-progress .progress {
-  height: 8px;
-  background: #e0e0e0;
-  border-radius: 4px;
+.publish-progress-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ui-surface-3);
   overflow: hidden;
-  margin-bottom: 10px;
 }
 
-.upload-progress .progress-bar {
-  background: var(--primary-color);
-  transition: width 0.3s ease;
+.publish-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ui-brand);
+  transition: width 200ms var(--ui-ease);
 }
 
-.upload-progress p {
-  margin: 0;
-  text-align: center;
-  font-size: 0.9rem;
-  color: #666;
+.publish-progress-text {
+  font-size: 12px;
+  color: var(--ui-ink-3);
 }
 
-.btn-primary {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
+.publish-btn-spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  border-top-color: currentColor;
 }
 
-.btn-primary:hover {
-  background: var(--primary-dark);
-  border-color: var(--primary-dark);
+/* ============================ 响应式 ============================ */
+@media (max-width: 1024px) {
+  .wall-page {
+    padding-top: 22px;
+  }
 }
 
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 响应式 */
-@media (max-width: 768px) {
-  .filter-bar {
+@media (max-width: 640px) {
+  .wall-filters {
     flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 
-  .filter-options {
+  .wall-filters .ui-chip-group {
+    display: flex;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .wall-filters .ui-chip-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .wall-filters .ui-chip {
+    flex: 1;
+    justify-content: center;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .wall-page {
+    padding-top: 16px;
+  }
+
+  .wall-feed,
+  .wall-list {
+    gap: 12px;
+  }
+
+  .publish-toolbar-hint {
     width: 100%;
   }
-
-  .filter-select {
-    flex: 1;
-  }
-
-  .fab {
-    bottom: 20px;
-    right: 20px;
-    width: 50px;
-    height: 50px;
-    font-size: 1.25rem;
-  }
-  
-
 }
 </style>

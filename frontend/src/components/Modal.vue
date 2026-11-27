@@ -1,106 +1,148 @@
 <template>
   <Teleport to="body">
-    <div
-      v-if="visible"
-      class="modal-overlay"
-      @click="handleOverlayClick"
-    >
-      <div class="modal-content-wrapper" @click.stop>
-        <!-- 关闭按钮 -->
-        <button 
-          v-if="showClose"
-          class="modal-close-btn" 
-          @click="close" 
-          :aria-label="closeLabel"
+    <Transition name="ui-modal">
+      <div v-if="visible" class="modal-overlay" @click.self="handleOverlayClick">
+        <div
+          ref="dialogRef"
+          class="modal-content-wrapper"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="title || '对话框'"
+          tabindex="-1"
+          :style="{ maxWidth, maxHeight }"
         >
-          <i class="bi bi-x-lg"></i>
-        </button>
+          <!-- 头部 -->
+          <header v-if="title || showClose" class="modal-head">
+            <h2 class="modal-title">{{ title }}</h2>
+            <button
+              v-if="showClose"
+              type="button"
+              class="modal-close-btn"
+              :aria-label="closeLabel"
+              @click="close"
+            >
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </header>
 
-        <!-- 插槽：自定义内容 -->
-        <div class="modal-body">
-          <slot></slot>
-        </div>
+          <!-- 内容 -->
+          <div class="modal-body">
+            <slot></slot>
+          </div>
 
-        <!-- 底部信息栏（可选） -->
-        <div v-if="showFooter" class="modal-footer">
-          <slot name="footer"></slot>
+          <!-- 底部 -->
+          <footer v-if="showFooter" class="modal-footer">
+            <slot name="footer"></slot>
+          </footer>
         </div>
       </div>
-    </div>
+    </Transition>
   </Teleport>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 const props = defineProps({
-  visible: {
-    type: Boolean,
-    default: false
-  },
-  showClose: {
-    type: Boolean,
-    default: true
-  },
-  closeLabel: {
-    type: String,
-    default: '关闭'
-  },
-  showFooter: {
-    type: Boolean,
-    default: false
-  },
-  closeOnOverlayClick: {
-    type: Boolean,
-    default: true
-  },
-  closeOnEscape: {
-    type: Boolean,
-    default: true
-  },
-  maxWidth: {
-    type: String,
-    default: '98vw'
-  },
-  maxHeight: {
-    type: String,
-    default: '80vh'
-  }
+  visible: { type: Boolean, default: false },
+  title: { type: String, default: '' },
+  showClose: { type: Boolean, default: true },
+  closeLabel: { type: String, default: '关闭' },
+  showFooter: { type: Boolean, default: false },
+  closeOnOverlayClick: { type: Boolean, default: true },
+  closeOnEscape: { type: Boolean, default: true },
+  maxWidth: { type: String, default: '560px' },
+  maxHeight: { type: String, default: '85dvh' }
 })
 
 const emit = defineEmits(['close', 'update:visible'])
 
 const bodyOverflow = ref('')
+const dialogRef = ref(null)
+let previousActiveElement = null
 
-// 监听 visible 变化
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])'
+].join(',')
+
+const getFocusable = () => {
+  if (!dialogRef.value) return []
+  return Array.from(dialogRef.value.querySelectorAll(FOCUSABLE_SELECTOR))
+    .filter((el) => el.offsetParent !== null || el === document.activeElement)
+}
+
+const focusFirst = async () => {
+  await nextTick()
+  const focusable = getFocusable()
+  if (focusable.length > 0) {
+    focusable[0].focus()
+  } else {
+    dialogRef.value?.focus?.()
+  }
+}
+
+const lockScroll = () => {
+  bodyOverflow.value = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+}
+
+const unlockScroll = () => {
+  document.body.style.overflow = bodyOverflow.value || ''
+}
+
 watch(() => props.visible, (newVal) => {
   if (newVal) {
-    bodyOverflow.value = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    previousActiveElement = document.activeElement
+    lockScroll()
+    focusFirst()
   } else {
-    document.body.style.overflow = bodyOverflow.value
+    unlockScroll()
+    // 关闭后把焦点还给触发按钮，键盘用户不会“丢失位置”
+    if (previousActiveElement && typeof previousActiveElement.focus === 'function') {
+      previousActiveElement.focus()
+    }
+    previousActiveElement = null
   }
-})
+}, { immediate: true })
 
-// 关闭模态框
 const close = () => {
   emit('close')
   emit('update:visible', false)
 }
 
-// 点击遮罩层关闭
 const handleOverlayClick = () => {
-  if (props.closeOnOverlayClick) {
-    close()
-  }
+  if (props.closeOnOverlayClick) close()
 }
 
-// 键盘事件处理
-const handleKeyDown = (e) => {
+const handleKeyDown = (event) => {
   if (!props.visible) return
-  
-  if (props.closeOnEscape && e.key === 'Escape') {
+  if (props.closeOnEscape && event.key === 'Escape') {
     close()
+    return
+  }
+  if (event.key !== 'Tab') return
+
+  // 焦点陷阱：Tab 只在弹窗内循环，避免键盘焦点跑到背后的页面
+  const focusable = getFocusable()
+  if (focusable.length === 0) {
+    event.preventDefault()
+    dialogRef.value?.focus?.()
+    return
+  }
+  const first = focusable[0]
+  const last = focusable[focusable.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || active === dialogRef.value)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
   }
 }
 
@@ -110,146 +152,160 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeyDown)
-  if (props.visible) {
-    document.body.style.overflow = bodyOverflow.value
-  }
+  if (props.visible) unlockScroll()
 })
 
-// 暴露方法给父组件
-defineExpose({
-  close
-})
+defineExpose({ close })
 </script>
 
 <style scoped>
-:root {
-  --modal-overlay-color: rgba(0, 0, 0, 0.85);
-  --glass-bg: rgba(255, 255, 255, 0.05);
-  --glass-border: rgba(255, 255, 255, 0.15);
-}
-
-/* 遮罩层 */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   z-index: 9999;
-  background-color: var(--modal-overlay-color);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  
   display: flex;
-  justify-content: center;
   align-items: center;
-  animation: fadeIn 0.3s ease;
+  justify-content: center;
+  padding: 20px;
+  background: var(--ui-overlay);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-/* 模态框内容 */
 .modal-content-wrapper {
   position: relative;
-  width: auto;
-  height: auto;
-  max-width: 95%;
-  max-height: 95%;
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-  
   display: flex;
   flex-direction: column;
+  width: 92vw;
+  max-width: 560px;
+  max-height: 85dvh;
   overflow: hidden;
-  animation: scaleIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-shadow-lg);
 }
 
-@keyframes scaleIn {
-  from {
-    transform: scale(0.9);
-    opacity: 0;
-  }
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-/* 模态框主体 */
-.modal-body {
-
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-
-  max-width: v-bind('maxWidth');
-  max-height: v-bind('maxHeight');
-  height: auto;
-}
-
-/* 模态框底部 */
-.modal-footer {
-  background: var(--glass-bg);
-  backdrop-filter: blur(10px);
-  padding: 16px 24px;
-  border-radius: 0 0 16px 16px;
-}
-
-/* 关闭按钮 */
-.modal-close-btn {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 44px;
-  height: 44px;
-  background: rgba(0, 0, 0, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 50%;
-  color: white;
-  font-size: 20px;
-  cursor: pointer;
+.modal-head {
+  position: relative;
   display: flex;
   align-items: center;
+  min-height: 56px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--ui-line);
+  flex-shrink: 0;
+}
+
+.modal-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
-  transition: all 0.3s;
-  z-index: 20;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  background: var(--ui-surface-2);
+  color: var(--ui-ink-2);
+  font-size: 13px;
+  transition: background-color var(--ui-transition), color var(--ui-transition);
 }
 
 .modal-close-btn:hover {
-  background: rgba(0, 0, 0, 0.8);
-  border-color: rgba(255, 255, 255, 0.4);
-  transform: rotate(90deg);
+  background: var(--ui-surface-3);
+  color: var(--ui-ink);
 }
 
-/* 响应式 */
-@media (max-width: 768px) {
-  .modal-content-wrapper {
-    max-width: 100%;
-    max-height: 100%;
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  padding: 18px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 
-    border: none;
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  flex-shrink: 0;
+}
+
+/* 过渡 */
+.ui-modal-enter-active,
+.ui-modal-leave-active {
+  transition: opacity 180ms var(--ui-ease);
+}
+
+.ui-modal-enter-active .modal-content-wrapper,
+.ui-modal-leave-active .modal-content-wrapper {
+  transition: transform 180ms var(--ui-ease), opacity 180ms var(--ui-ease);
+}
+
+.ui-modal-enter-from,
+.ui-modal-leave-to {
+  opacity: 0;
+}
+
+.ui-modal-enter-from .modal-content-wrapper,
+.ui-modal-leave-to .modal-content-wrapper {
+  transform: translateY(10px) scale(0.98);
+  opacity: 0;
+}
+
+/* 手机：接近底部弹出的全宽面板，方便单手操作 */
+@media (max-width: 640px) {
+  .modal-overlay {
+    align-items: flex-end;
+    padding: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  .modal-footer {
-    border-radius: 0;
+  .modal-content-wrapper {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+  }
+
+  .modal-head {
+    min-height: 52px;
     padding: 12px 16px;
   }
 
-  .modal-close-btn {
-    top: 12px;
-    right: 12px;
-    width: 36px;
-    height: 36px;
-    font-size: 18px;
+  .modal-body {
+    padding: 16px;
+  }
+
+  .modal-footer {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .modal-footer :deep(.ui-btn) {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-modal-enter-active,
+  .ui-modal-leave-active,
+  .ui-modal-enter-active .modal-content-wrapper,
+  .ui-modal-leave-active .modal-content-wrapper {
+    transition: none;
   }
 }
 </style>

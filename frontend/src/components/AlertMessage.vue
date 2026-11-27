@@ -67,7 +67,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 
 const centerAlert = ref({
   show: false,
@@ -108,8 +108,20 @@ const getIcon = (type) => {
   return icons[type] || icons.info
 }
 
+// 每个位置各自持有自动关闭定时器：连续两次提示时，旧定时器不能把新提示提前关掉
+let centerTimer = null
+let topRightTimer = null
+let bottomRightTimer = null
+let belowTimer = null
+
+const clearAutoHide = (timer) => {
+  if (timer) clearTimeout(timer)
+  return null
+}
+
 // 中央警告
 const showCenterAlert = (message, type = 'info', title = '', duration = 3000) => {
+  centerTimer = clearAutoHide(centerTimer)
   centerAlert.value = {
     show: true,
     type,
@@ -118,18 +130,20 @@ const showCenterAlert = (message, type = 'info', title = '', duration = 3000) =>
   }
 
   if (duration > 0) {
-    setTimeout(() => {
+    centerTimer = setTimeout(() => {
       hideCenterAlert()
     }, duration)
   }
 }
 
 const hideCenterAlert = () => {
+  centerTimer = clearAutoHide(centerTimer)
   centerAlert.value.show = false
 }
 
 // 右上角警告
 const showTopRightAlert = (message, type = 'info', title = '', duration = 3000) => {
+  topRightTimer = clearAutoHide(topRightTimer)
   topRightAlert.value = {
     show: true,
     type,
@@ -138,18 +152,20 @@ const showTopRightAlert = (message, type = 'info', title = '', duration = 3000) 
   }
 
   if (duration > 0) {
-    setTimeout(() => {
+    topRightTimer = setTimeout(() => {
       hideTopRightAlert()
     }, duration)
   }
 }
 
 const hideTopRightAlert = () => {
+  topRightTimer = clearAutoHide(topRightTimer)
   topRightAlert.value.show = false
 }
 
 // 右下角警告
 const showBottomRightAlert = (message, type = 'info', title = '', duration = 3000) => {
+  bottomRightTimer = clearAutoHide(bottomRightTimer)
   bottomRightAlert.value = {
     show: true,
     type,
@@ -158,13 +174,14 @@ const showBottomRightAlert = (message, type = 'info', title = '', duration = 300
   }
 
   if (duration > 0) {
-    setTimeout(() => {
+    bottomRightTimer = setTimeout(() => {
       hideBottomRightAlert()
     }, duration)
   }
 }
 
 const hideBottomRightAlert = () => {
+  bottomRightTimer = clearAutoHide(bottomRightTimer)
   bottomRightAlert.value.show = false
 }
 
@@ -180,6 +197,7 @@ const showBelowAlert = (elementId, message, type = 'info', title = '', duration 
   const scrollTop = window.pageYOffset || document.documentElement.scrollTop
   const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft
 
+  belowTimer = clearAutoHide(belowTimer)
   belowAlert.value = {
     show: true,
     type,
@@ -192,15 +210,23 @@ const showBelowAlert = (elementId, message, type = 'info', title = '', duration 
   }
 
   if (duration > 0) {
-    setTimeout(() => {
+    belowTimer = setTimeout(() => {
       hideBelowAlert()
     }, duration)
   }
 }
 
 const hideBelowAlert = () => {
+  belowTimer = clearAutoHide(belowTimer)
   belowAlert.value.show = false
 }
+
+onBeforeUnmount(() => {
+  centerTimer = clearAutoHide(centerTimer)
+  topRightTimer = clearAutoHide(topRightTimer)
+  bottomRightTimer = clearAutoHide(bottomRightTimer)
+  belowTimer = clearAutoHide(belowTimer)
+})
 
 // 导出方法供外部使用
 defineExpose({
@@ -409,6 +435,120 @@ defineExpose({
   .alert-below {
     min-width: 240px;
     max-width: 80vw;
+  }
+}
+</style>
+<style scoped>
+/* ===== 新版主题覆盖（深色/浅色统一，覆盖上面的旧配色）===== */
+.alert-center,
+.alert-corner,
+.alert-below {
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  box-shadow: var(--ui-shadow-lg);
+}
+
+.alert-success,
+.alert-error,
+.alert-warning,
+.alert-info {
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  border-color: var(--ui-line);
+}
+
+.alert-success {
+  border-left: 3px solid var(--ui-ok);
+}
+
+.alert-error {
+  border-left: 3px solid var(--ui-bad);
+}
+
+.alert-warning {
+  border-left: 3px solid var(--ui-warn);
+}
+
+.alert-info {
+  border-left: 3px solid var(--ui-brand);
+}
+
+.alert-icon {
+  font-size: 1.25rem;
+  margin-top: 1px;
+}
+
+.alert-success .alert-icon {
+  color: var(--ui-ok);
+}
+
+.alert-error .alert-icon {
+  color: var(--ui-bad);
+}
+
+.alert-warning .alert-icon {
+  color: var(--ui-warn);
+}
+
+.alert-info .alert-icon {
+  color: var(--ui-brand-text);
+}
+
+.alert-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ui-ink);
+}
+
+.alert-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.alert-close {
+  color: var(--ui-ink-3);
+  border-radius: 8px;
+}
+
+.alert-close:hover {
+  color: var(--ui-ink);
+  background: var(--ui-surface-2);
+}
+
+/* 手机端：避开顶部栏与底部标签栏 */
+@media (max-width: 1024px) {
+  .alert-center {
+    width: min(92vw, 420px);
+    min-width: 0;
+    max-width: 92vw;
+    padding: 18px;
+  }
+
+  .alert-corner {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    padding: 14px 16px;
+  }
+
+  .alert-top-right {
+    top: calc(56px + env(safe-area-inset-top, 0px) + 10px);
+    right: 12px;
+    left: 12px;
+  }
+
+  .alert-bottom-right {
+    bottom: calc(61px + env(safe-area-inset-bottom, 0px) + 12px);
+    right: 12px;
+    left: 12px;
+  }
+
+  .alert-below {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
   }
 }
 </style>

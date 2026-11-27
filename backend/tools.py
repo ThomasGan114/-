@@ -6,18 +6,155 @@ import re
 import shutil
 import subprocess
 import json
+import logging
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import List, Tuple, Set, Optional
 from datetime import datetime
 from PIL import Image
 from config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+# 防止超大图片把内存吃光（PIL 默认阈值更高），异常会被上层捕获并保留原文件
+Image.MAX_IMAGE_PIXELS = 40_000_000
+
+# 后台任务（缩略图、视频预览图）用有界线程池：
+# 之前每个上传都裸起一个 Thread，高峰期线程数量无上限
+background_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix='media-worker')
+
+# ffmpeg 转码/抽帧并发上限：避免多个大视频同时转码把 CPU/线程池打满（下载/畸形视频可利用）
+_ffmpeg_semaphore = threading.Semaphore(2)
+
+# 分片上传的 fileKey 只允许这些字符；它会被直接当目录名使用，
+# 不校验的话 fileKey="../../../xxx" 就能在任意可写目录里创建目录（路径穿越）
+FILE_KEY_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
 
 
 def allowed_file(filename: str) -> bool:
     """检查文件扩展名是否允许"""
     return '.' in filename and \
            filename.rsplit('.', 1)[1].lower() in settings.ALLOWED_EXTENSIONS
+
+
+def is_valid_file_key(file_key: str) -> bool:
+    """分片上传 fileKey 是否合法（防路径穿越）"""
+    return isinstance(file_key, str) and FILE_KEY_PATTERN.fullmatch(file_key) is not None
+
+
+def safe_display_name(name: str, max_length: int = 120) -> str:
+    """把客户端提供的文件名清洗成「纯文件名」
+
+    - 去掉路径部分（兼容 Windows 的 \\ 分隔符），避免目录穿越
+    - 去掉不可见/控制字符
+    - 限制长度，保留扩展名
+    """
+    name = str(name or '').replace('\\', '/').rsplit('/', 1)[-1]
+    name = ''.join(ch for ch in name if ch.isprintable())
+    name = name.strip().strip('.')
+    if not name:
+        return 'file'
+    root, ext = os.path.splitext(name)
+    if len(ext) > 12:          # 扩展名异常长，整段当文件名
+        root, ext = name, ''
+    root = root[:max_length].strip().strip('.')
+    if not root:
+        root = 'file'
+    return f'{root}{ext}'
+
+
+def build_stored_filename(original_name: str) -> str:
+    """生成落盘文件名：<uuid>_<清洗后的原名>
+
+    扩展名必须来自白名单。旧实现只校验 multipart 的文件扩展名，却把客户端传的
+    originalName 原样拼进落盘名 —— 攻击者可以传 filename=a.png + originalName=evil.html，
+    文件就以 .html 落到 /static/uploads 并被同源当作 HTML 执行（存储型 XSS）。
+    """
+    safe_name = safe_display_name(original_name)
+    extension = os.path.splitext(safe_name)[1].lower()
+    if not extension or extension.lstrip('.') not in settings.ALLOWED_EXTENSIONS:
+        raise ValueError('文件格式不允许')
+    return f'{uuid.uuid4()}_{safe_name}'
+
+
+# 单 IP 每日上传额度（内存实现，重启清零）。防止有人把本站当免费网盘。
+_upload_usage: dict = {}
+
+
+def upload_quota_allows(client_ip: str, size: int = 0) -> bool:
+    """按天统计单 IP 上传字节数；超限返回 False"""
+    quota = int(getattr(settings, 'UPLOAD_QUOTA_BYTES_PER_IP', 0) or 0)
+    if quota <= 0:
+        return True
+    day = int(time.time() // 86400)
+    window, used = _upload_usage.get(client_ip, [day, 0])
+    if window != day:
+        window, used = day, 0
+    if used + size > quota:
+        _upload_usage[client_ip] = [window, used]
+        return False
+    _upload_usage[client_ip] = [window, used + size]
+    # 条目太多时整体清空（每日额度本身也会自然过期），避免内存膨胀
+    if len(_upload_usage) > 20000:
+        _upload_usage.clear()
+        _upload_usage[client_ip] = [window, used + size]
+    return True
+
+
+async def save_upload_stream(upload, dest_path: str, max_bytes: int) -> int:
+    """流式保存上传文件（不把整个文件读进内存），超过 max_bytes 抛 ValueError
+
+    旧实现用的是 `content = await file.read()`：一个 500MB 的上传就能让服务端
+    直接分配 500MB 内存。这里改成边读边写，任意时刻只有 1MB 缓冲。
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    total = 0
+    temp_path = f'{dest_path}.part'
+    try:
+        with open(temp_path, 'wb') as output:
+            while True:
+                block = await upload.read(1024 * 1024)
+                if not block:
+                    break
+                total += len(block)
+                if total > max_bytes:
+                    raise ValueError('文件过大')
+                await run_in_threadpool(output.write, block)
+        os.replace(temp_path, dest_path)
+        return total
+    except Exception:
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+        raise
+
+
+def cleanup_stale_chunk_dirs(chunk_folder: str, max_age_hours: float = 24) -> int:
+    """删除长时间未完成的分片上传目录（失败/放弃的上传会永久占盘）"""
+    if not os.path.isdir(chunk_folder):
+        return 0
+    deadline = time.time() - max_age_hours * 3600
+    removed = 0
+    try:
+        entries = os.listdir(chunk_folder)
+    except OSError:
+        return 0
+    for entry in entries:
+        path = os.path.join(chunk_folder, entry)
+        if not os.path.isdir(path):
+            continue
+        try:
+            if os.path.getmtime(path) < deadline:
+                shutil.rmtree(path, ignore_errors=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 def sort_files(filenames: List[str]) -> Tuple[List[str], List[str]]:
@@ -32,14 +169,6 @@ def sort_files(filenames: List[str]) -> Tuple[List[str], List[str]]:
     return image_files, video_files
 
 
-def is_email(email: str) -> bool:
-    """验证邮箱格式"""
-    if not isinstance(email, str):
-        return False
-    pattern = r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
-    return re.match(pattern, email) is not None
-
-
 def is_int_string(s: str) -> bool:
     """检查字符串是否可以转换为整数"""
     try:
@@ -51,24 +180,19 @@ def is_int_string(s: str) -> bool:
 
 def is_image_file(file: str) -> bool:
     """检查是否为图片文件"""
-    image_extensions: Set[str] = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg"}
+    image_extensions: Set[str] = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".svg", ".ico"}
     return get_file_extension(file) in image_extensions
 
 
 def is_video_file(file: str) -> bool:
     """检查是否为视频文件"""
-    video_extensions: Set[str] = {".mp4", ".avi", ".mov", ".webm", ".ogg", ".flv", ".mkv"}
+    video_extensions: Set[str] = {".mp4", ".avi", ".mov", ".webm", ".ogg", ".flv", ".mkv", ".m4v", ".3gp", ".wmv"}
     return get_file_extension(file) in video_extensions
 
 
 def get_file_extension(file: str) -> str:
     """获取文件扩展名（小写）"""
     return os.path.splitext(file.lower())[1]
-
-
-def get_file_name(file: str) -> str:
-    """获取文件名"""
-    return os.path.basename(file)
 
 
 def change_image_file_extension(path: str, file: str) -> str:
@@ -152,24 +276,66 @@ def making_tiny_files(filenames, tiny_folder: str = "static/tiny_files"):
     os.makedirs(tiny_folder, exist_ok=True)
 
     done = []
+    thumbnail_height = int(getattr(settings, 'THUMBNAIL_HEIGHT', 240) or 240)
     for image_file in image_files:
         try:
             resize_image(
                 os.path.join(upload_folder, image_file),
-                os.path.join(tiny_folder, image_file)
+                os.path.join(tiny_folder, image_file),
+                base_height=thumbnail_height,
             )
             done.append(image_file)
         except Exception as e:
-            print(f"生成图片缩略图失败 {image_file}: {e}")
+            logger.warning(f"生成图片缩略图失败 {image_file}: {e}")
     for video_file in video_files:
-        # 视频生成「第一帧预览图」：与图片缩略图同高（100px），文件名追加 .jpg
+        # 视频生成「第一帧预览图」：与图片缩略图同高，文件名追加 .jpg
         poster_name = video_file + '.jpg'
         if make_video_poster(
             os.path.join(upload_folder, video_file),
-            os.path.join(tiny_folder, poster_name)
+            os.path.join(tiny_folder, poster_name),
+            height=thumbnail_height,
         ):
             done.append(poster_name)
     return done
+
+
+def schedule_thumbnail(filenames) -> None:
+    """把缩略图生成丢进有界后台线程池（不再每次裸起一个 Thread）"""
+    files = [filenames] if isinstance(filenames, str) else list(filenames or [])
+    if not files:
+        return
+    try:
+        background_executor.submit(making_tiny_files, files)
+    except Exception as error:  # 线程池已关闭等极端情况
+        logger.warning(f"提交缩略图任务失败: {error}")
+
+
+def postprocess_uploaded_file(filename: str) -> str:
+    """上传后的统一处理：图片转 PNG、视频转 MP4 / faststart，并异步生成缩略图
+
+    放在 tools 里给 app.py（墙上传）和 routes/messages.py（评论附件）共用，
+    避免评论视频只把扩展名改成 mp4 却不真正转码（浏览器放不出来）。
+    """
+    upload_folder = settings.UPLOAD_FOLDER
+    if is_image_file(filename) and get_file_extension(filename) != '.png':
+        filename = change_image_file_extension(upload_folder, filename)
+    elif is_video_file(filename) and get_file_extension(filename) != '.mp4':
+        filename = change_video_file_extension(upload_folder, filename)
+
+    # 视频：无损重封装，把索引 moov 搬到文件头（浏览器秒读时长、拖动更顺）
+    if is_video_file(filename) and get_file_extension(filename) == '.mp4':
+        optimize_video_for_web(os.path.join(upload_folder, filename))
+
+    if is_image_file(filename):
+        # 图片缩略图同步生成：上传响应返回时缩略图已经存在，前端不会先 404 再回退原图
+        try:
+            making_tiny_files([filename])
+        except Exception as error:  # noqa: BLE001 - 缩略图失败仍保留原图
+            logger.warning(f"同步生成缩略图失败 {filename}: {error}")
+    else:
+        # 视频抽帧可能较慢，仍放后台线程池
+        schedule_thumbnail([filename])
+    return filename
 
 
 def optimize_video_for_web(input_path: str, timeout: int = 300) -> bool:
@@ -197,7 +363,9 @@ def optimize_video_for_web(input_path: str, timeout: int = 300) -> bool:
         '-y', temp_path,
     ]
     try:
-        subprocess.run(command, check=True, capture_output=True, timeout=timeout)
+        # ffmpeg 加并发上限：重封装几乎瞬时，但恶意/畸形视频仍可能长时间占 CPU
+        with _ffmpeg_semaphore:
+            subprocess.run(command, check=True, capture_output=True, timeout=timeout)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as error:
         print(f"视频重封装失败 {os.path.basename(input_path)}: {error}")
         _silent_remove(temp_path)
@@ -239,8 +407,8 @@ def mp4_moov_is_front(path: str, scan_bytes: int = 2 * 1024 * 1024) -> Optional[
     return moov_at < mdat_at
 
 
-def make_video_poster(input_file: str, output_file: str, height: int = 100) -> bool:
-    """抽取视频的**有画面感的一帧**作为预览图（高度与图片缩略图一致）
+def make_video_poster(input_file: str, output_file: str, height: Optional[int] = None) -> bool:
+    """抽取视频的**有画面感的一帧**作为预览图（默认高度取 settings.THUMBNAIL_HEIGHT）
 
     为什么不直接取第 0 秒：很多手机录像、录屏、剪辑视频开头是黑帧或淡入，
     取第 0 秒会得到一张全黑的图。这里改为依次尝试多个时间点，用亮度给候选帧打分，
@@ -250,6 +418,8 @@ def make_video_poster(input_file: str, output_file: str, height: int = 100) -> b
     - 手机竖拍视频带旋转元数据时 ffmpeg 会自动转正
     - 未安装 ffmpeg 或抽帧全部失败时返回 False（前端自动回退到占位样式）
     """
+    if not height:
+        height = int(getattr(settings, 'THUMBNAIL_HEIGHT', 240) or 240)
     if not os.path.isfile(input_file):
         print(f"视频不存在，跳过预览图: {input_file}")
         return False
@@ -318,7 +488,8 @@ def _extract_video_frame(input_file: str, output_file: str, timestamp: float, he
         '-y', output_file,
     ]
     try:
-        subprocess.run(command, check=True, capture_output=True, timeout=60)
+        with _ffmpeg_semaphore:
+            subprocess.run(command, check=True, capture_output=True, timeout=60)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
         return False
     return os.path.isfile(output_file) and os.path.getsize(output_file) > 0
@@ -340,43 +511,17 @@ def poster_is_too_dark(path: str, threshold: float = POSTER_GOOD_ENOUGH_BRIGHTNE
     return mean is None or mean < threshold
 
 
-def compress_video(input_file: str, output_file: str, fps: int = 24, height: int = 100) -> bool:
-    """压缩视频生成缩略图"""
-    if not os.path.isfile(input_file):
-        print(f"Input file does not exist: {input_file}")
-        return False
-
-    try:
-        command = [
-            'ffmpeg',
-            '-i', input_file,
-            '-vf', f'scale=-1:{height}',
-            '-r', str(fps),
-            '-c:v', 'libx264',
-            '-crf', '20',
-            '-preset', 'fast',
-            '-c:a', 'aac',
-            '-b:a', '64k',
-            '-movflags', '+faststart',
-            '-an',
-            '-y',
-            output_file
-        ]
-        subprocess.run(command, check=True, capture_output=True)
-        print(f"Video compressed successfully: {output_file}")
-        return True
-    except subprocess.CalledProcessError as e:
-        print(f"Error compressing video: {e}")
-        return False
-
-
-def resize_image(input_path: str, output_path: str, base_height: int = 100):
-    """调整图片大小生成缩略图"""
-    img = Image.open(input_path)
-    h_percent = (base_height / float(img.size[1]))
-    w_size = int((float(img.size[0]) * float(h_percent)))
-    img = img.resize((w_size, base_height), Image.LANCZOS)
-    img.save(output_path)
+def resize_image(input_path: str, output_path: str, base_height: Optional[int] = None):
+    """调整图片大小生成缩略图（默认高度取 settings.THUMBNAIL_HEIGHT）"""
+    if not base_height:
+        base_height = int(getattr(settings, 'THUMBNAIL_HEIGHT', 240) or 240)
+    with Image.open(input_path) as img:
+        if img.size[1] <= 0:
+            raise ValueError('图片高度异常')
+        h_percent = (base_height / float(img.size[1]))
+        w_size = max(1, int((float(img.size[0]) * float(h_percent))))
+        resized = img.resize((w_size, base_height), Image.LANCZOS)
+    resized.save(output_path)
 
 
 def convert_to_png(input_path: str, output_path: Optional[str] = None) -> str:
@@ -395,8 +540,8 @@ def convert_to_png(input_path: str, output_path: Optional[str] = None) -> str:
         return f"图片转换失败: {str(e)}"
 
 
-def convert_to_mp4(input_path: str, output_path: Optional[str] = None) -> str:
-    """将视频转换为MP4格式"""
+def convert_to_mp4(input_path: str, output_path: Optional[str] = None, timeout: int = 300) -> str:
+    """将视频转换为MP4格式（带超时与并发限制，避免慢视频长期占用线程池）"""
     try:
         output = output_path or input_path
         command = [
@@ -411,46 +556,116 @@ def convert_to_mp4(input_path: str, output_path: Optional[str] = None) -> str:
             '-y',
             output
         ]
-        result = subprocess.run(command, check=True, capture_output=True)
+        with _ffmpeg_semaphore:
+            subprocess.run(command, check=True, capture_output=True, timeout=timeout)
         return output
+    except subprocess.TimeoutExpired:
+        return '视频转换超时'
     except subprocess.CalledProcessError as e:
-        return f"视频转换失败: {str(e)}\n{e.stderr.decode()}"
+        stderr = e.stderr.decode('utf-8', errors='replace') if isinstance(e.stderr, bytes) else ''
+        return f"视频转换失败: {str(e)}\n{stderr}"
+    except OSError as error:
+        return f'视频转换失败: {error}'
+
+
+def write_json_atomic(path: str, data) -> None:
+    """原子写 JSON：先写临时文件再 os.replace，避免进程中断留下半个文件"""
+    directory = os.path.dirname(os.path.abspath(path))
+    os.makedirs(directory, exist_ok=True)
+    temp_path = f'{path}.{uuid.uuid4().hex}.tmp'
+    try:
+        with open(temp_path, 'w', encoding='utf-8') as output:
+            json.dump(data, output, ensure_ascii=False, indent=2)
+            output.flush()
+            # 落盘后再替换：服务器断电/被杀时尽量避免「文件名正确但内容为空」
+            try:
+                os.fsync(output.fileno())
+            except OSError:
+                pass
+        os.replace(temp_path, path)
+    finally:
+        if os.path.exists(temp_path):
+            _silent_remove(temp_path)
 
 
 class FileLoader:
-    """文件加载器 - 用于加载和管理 JSON 文件"""
-    
+    """文件加载器 - 用于加载和管理 JSON 文件（线程安全 + 原子写入）"""
+
     def __init__(self, path: str):
         self.path = path
         self.data = []
+        self._lock = threading.Lock()
         self._load_data()
-    
+
     def _load_data(self):
         """加载数据"""
-        if os.path.exists(self.path):
-            with open(self.path, 'r', encoding='utf-8') as f:
-                self.data = json.load(f)
-        else:
+        if not os.path.exists(self.path):
             self.data = []
-    
+            return
+        try:
+            with open(self.path, 'r', encoding='utf-8') as source:
+                loaded = json.load(source)
+            self.data = loaded if isinstance(loaded, list) else []
+        except (OSError, json.JSONDecodeError) as error:
+            logger.error(f"读取 {self.path} 失败，按空数据继续: {error}")
+            self.data = []
+
     def save_data(self):
         """保存数据"""
-        with open(self.path, 'w', encoding='utf-8') as f:
-            json.dump(self.data, f, ensure_ascii=False, indent=4)
-    
+        with self._lock:
+            write_json_atomic(self.path, self.data)
+
     def append(self, item):
         """追加数据"""
-        self.data.append(item)
-        self.save_data()
+        with self._lock:
+            self.data.append(item)
+            write_json_atomic(self.path, self.data)
+
+
+_admin_log_lock = threading.Lock()
+ADMIN_LOG_MAX_ENTRIES = 5000
 
 
 def log_admin_data(data: str, log_path: str = "admin_log.json"):
-    """记录管理员操作日志"""
-    if os.path.exists(log_path):
-        with open(log_path, 'r', encoding='utf-8') as f:
-            admin_log = json.load(f)
-    else:
+    """记录管理员操作日志
+
+    旧实现每次读全量再整文件覆盖写，并发管理操作会互相覆盖丢日志；
+    这里加锁 + 原子写，并把文件大小限制在最近 ADMIN_LOG_MAX_ENTRIES 条。
+    """
+    with _admin_log_lock:
         admin_log = []
-    admin_log.append(data)
-    with open(log_path, 'w', encoding='utf-8') as f:
-        json.dump(admin_log, f, ensure_ascii=False, indent=2)
+        if os.path.exists(log_path):
+            try:
+                with open(log_path, 'r', encoding='utf-8') as source:
+                    loaded = json.load(source)
+                if isinstance(loaded, list):
+                    admin_log = loaded
+            except (OSError, json.JSONDecodeError) as error:
+                logger.error(f"读取 {log_path} 失败，重建日志: {error}")
+        admin_log.append(data)
+        if len(admin_log) > ADMIN_LOG_MAX_ENTRIES:
+            admin_log = admin_log[-ADMIN_LOG_MAX_ENTRIES:]
+        write_json_atomic(log_path, admin_log)
+
+# ==================== 错误日志（后台「错误日志」页面的数据来源） ====================
+
+_error_log_lock = threading.Lock()
+ERROR_LOG_MAX_BYTES = 5 * 1024 * 1024
+
+
+def append_error_log(message: str, log_path: str = 'error.log') -> None:
+    """追加一条错误日志（带简单轮转），供后台错误日志页面查看"""
+    line = f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {message}\n"
+    with _error_log_lock:
+        try:
+            if os.path.exists(log_path) and os.path.getsize(log_path) > ERROR_LOG_MAX_BYTES:
+                backup = log_path + '.1'
+                try:
+                    os.replace(log_path, backup)
+                except OSError:
+                    pass
+            with open(log_path, 'a', encoding='utf-8') as output:
+                output.write(line)
+        except OSError:
+            # 写日志失败不能影响请求处理
+            pass

@@ -35,36 +35,66 @@ api.interceptors.request.use(
   }
 )
 
+// 构造带响应上下文的 Error：页面里 `error.response?.data?.error` / `error.status`
+// 原本永远拿不到后端文案，现在统一挂到 error 上
+function buildApiError(message, axiosError) {
+  const response = axiosError?.response
+  const err = new Error(message)
+  err.status = response?.status
+  err.data = response?.data
+  err.response = response
+  return err
+}
+
 // 响应拦截器
 api.interceptors.response.use(
-  (response) => {
-    console.log('Response:', response)
-    return response
-  },
+  (response) => response,
   (error) => {
-    if (error.response) {
-      const { status, data } = error.response
-      
-
-      // 处理服务器错误
-      if (status >= 500) {
-        console.error('服务器错误:', data)
-        return Promise.reject(new Error('服务器错误,请稍后重试'))
+    if (!error.response) {
+      if (error.request) {
+        // 请求已发出但没有收到响应
+        console.error('网络错误:', error.message)
+        return Promise.reject(buildApiError('网络连接失败,请检查网络设置', error))
       }
-
-      // 处理其他错误
-      console.error('API Error:', data)
-      const errorMessage = data?.error || data?.message || '请求失败'
-      return Promise.reject(new Error(errorMessage))
-    } else if (error.request) {
-      // 请求已发出但没有收到响应
-      console.error('网络错误:', error.message)
-      return Promise.reject(new Error('网络连接失败,请检查网络设置'))
-    } else {
       // 请求配置出错
       console.error('请求配置错误:', error.message)
-      return Promise.reject(new Error('请求配置错误'))
+      return Promise.reject(buildApiError('请求配置错误', error))
     }
+
+    const { status, data } = error.response
+    const requestUrl = String(error.config?.url || '')
+    const backendMessage = data?.error || data?.message
+
+    // 401：管理员会话失效 → 清掉历史遗留凭据并回登录页（带上回跳地址）
+    if (status === 401 && requestUrl.includes('/admin/')) {
+      try {
+        localStorage.removeItem('admin_user')
+        localStorage.removeItem('admin_password')
+      } catch (e) {
+        /* 隐私模式/禁用存储时忽略 */
+      }
+      if (window.location.pathname !== '/admin/login') {
+        const redirect = encodeURIComponent(window.location.pathname + window.location.search)
+        window.location.replace(`/admin/login?redirect=${redirect}`)
+      }
+      return Promise.reject(buildApiError('登录已过期，请重新登录', error))
+    }
+
+    // 处理服务器错误
+    if (status >= 500) {
+      console.error('服务器错误:', data)
+      return Promise.reject(buildApiError(backendMessage || '服务器错误,请稍后重试', error))
+    }
+
+    // 403：统一给「无权限」文案，后端有细节时附在后面
+    if (status === 403) {
+      console.error('API Error:', data)
+      return Promise.reject(buildApiError(backendMessage ? `无权限访问：${backendMessage}` : '无权限访问', error))
+    }
+
+    // 处理其他错误
+    console.error('API Error:', data)
+    return Promise.reject(buildApiError(backendMessage || '请求失败', error))
   }
 )
 
@@ -82,7 +112,7 @@ export default {
   getMessagePartitions(id) {
     return api.post(`/api/get_message_partitions/${id}`)
   },
-  submitMessage(data) {
+  submitMessage(data, config = {}) {
     const formData = new FormData()
     if (data.text) formData.append('text', data.text)
     if (data.tags) formData.append('tags', data.tags)
@@ -92,7 +122,9 @@ export default {
       })
     }
     return api.post('/api/wall/submit', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+      ...config
     })
   },
   likeMessage(id) {
@@ -101,7 +133,7 @@ export default {
   dislikeMessage(id) {
     return api.post(`/api/wall/dislike/${id}`)
   },
-  commentMessage(id, data) {
+  commentMessage(id, data, config = {}) {
     const formData = new FormData()
     formData.append('text', data.text)
     if (data.refer) formData.append('refer', data.refer)
@@ -112,22 +144,29 @@ export default {
       })
     }
     return api.post(`/api/wall/comment/${id}`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+      ...config
     })
   },
 
   // 文件上传
-  chunkedUpload(formData) {
+  // 大文件分片/直传耗时远高于普通请求，单独放宽超时（默认 120s），也允许调用方覆盖
+  chunkedUpload(formData, config = {}) {
     return api.post('/api/chunked_upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+      ...config
     })
   },
   mergeChunks(data) {
     return api.post('/api/merge_chunks', data)
   },
-  directUpload(formData) {
+  directUpload(formData, config = {}) {
     return api.post('/api/direct_upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' }
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+      ...config
     })
   },
 
@@ -183,29 +222,17 @@ export default {
   adminDeleteMessage(messageId) {
     return api.post(`/api/admin/delete_message/${messageId}`)
   },
-  adminDeleteComment(messageId, commentId) {
-    return api.post(`/api/admin/api/delete_comment/${messageId}/${commentId}`)
-  },
   adminApproveMessage(messageId) {
     return api.post(`/api/admin/approve_message/${messageId}`)
   },
-  adminRepairMessage(messageId) {
-    return api.post(`/api/admin/repair_message/${messageId}`)
-  },
   adminGetApprovedIds() {
     return api.get(`/api/admin/api/approved_ids`)
-  },
-  adminGetWall() {
-    return api.get('/api/admin/wall')
   },
   adminGetStats() {
     return api.get('/api/admin/api/stats')
   },
 
   // 公告管理
-  adminGetNotice() {
-    return api.get('/api/admin/notice')
-  },
   adminPostNotice(text) {
     const formData = new FormData()
     formData.append('text', text)
@@ -220,6 +247,17 @@ export default {
   },
   adminGetAdminLog(search = '') {
     return api.get('/api/admin/admin_log', { params: { search } })
+  },
+
+  // 投票管理（管理员）
+  adminGetPolls() {
+    return api.get('/api/polls/admin/list')
+  },
+  adminSetPollEnded(pollId, ended = true) {
+    return api.post(`/api/polls/admin/${pollId}/end`, { ended })
+  },
+  adminDeletePoll(pollId) {
+    return api.post(`/api/polls/admin/${pollId}/delete`)
   },
 
 }

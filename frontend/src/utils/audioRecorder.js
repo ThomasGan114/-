@@ -59,15 +59,6 @@ export async function startRecording() {
     }
   })
 
-  const mimeType = pickMimeType()
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
-  const chunks = []
-  recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) chunks.push(event.data)
-  }
-  recorder.start(250) // 每 250ms 交一次数据，停止时不用等太久
-
-  const startedAt = Date.now()
   const releaseStream = () => {
     try {
       stream.getTracks().forEach((track) => track.stop())
@@ -76,13 +67,43 @@ export async function startRecording() {
     }
   }
 
+  const mimeType = pickMimeType()
+  const chunks = []
+  let recorder
+  try {
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) chunks.push(event.data)
+    }
+    recorder.start(250) // 每 250ms 交一次数据，停止时不用等太久
+  } catch (error) {
+    // 构造或启动失败时麦克风已经打开，必须立刻释放，否则浏览器会一直显示“正在录音”
+    releaseStream()
+    throw error
+  }
+
+  const startedAt = Date.now()
+
   return {
     get elapsed() {
       return (Date.now() - startedAt) / 1000
     },
     stop() {
       return new Promise((resolve) => {
+        let settled = false
+        let guardTimer = 0
+        const cleanup = () => {
+          if (guardTimer) {
+            clearTimeout(guardTimer)
+            guardTimer = 0
+          }
+          recorder.onstop = null
+          recorder.onerror = null
+        }
         const finish = () => {
+          if (settled) return
+          settled = true
+          cleanup()
           releaseStream()
           resolve({
             blob: new Blob(chunks, { type: recorder.mimeType || mimeType || 'audio/webm' }),
@@ -94,6 +115,10 @@ export async function startRecording() {
           return
         }
         recorder.onstop = finish
+        // 录音器异常时不会触发 onstop，这里同样收尾，避免 Promise 永远 pending 把按钮卡死
+        recorder.onerror = finish
+        // 兜底：个别浏览器/系统（如切后台、蓝牙耳机断开）可能既不触发 onstop 也不触发 error
+        guardTimer = setTimeout(finish, 3000)
         try {
           recorder.stop()
         } catch (error) {

@@ -1,0 +1,90 @@
+# ============================================================
+# 敏感文件屏蔽规则
+# 目的：以后从本地上传/覆盖到 GitHub 时，密钥、运行时数据、
+#       用户上传内容、备份包、日志等都不会被提交。
+# 注意：已被 git 跟踪过的文件，仅加 .gitignore 不会自动移除，
+#       需要先执行 `git rm --cached <文件>`（本次已处理）。
+# ============================================================
+
+# ---- 环境变量与密钥（绝不入库）----
+.env
+.env.local
+.env.*.local
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.local
+# 前端构建期公开配置（不含密钥）仍允许入库
+!frontend/.env.development
+!frontend/.env.production
+
+# ---- 后端运行时数据（留言库、投票、审核、日志、管理员旧配置）----
+backend/data/
+backend/logs/
+backend/polls.json
+backend/admin_log.json
+backend/manage_message.json
+backend/managers.json
+backend/config.json
+backend/error.log
+backend/static/messages/
+backend/static/deleted_messages/
+backend/static/notice.json
+
+# ---- 用户上传内容（可能含隐私）----
+backend/static/uploads/
+backend/static/tiny_files/
+backend/static/chunks/
+backend/static/avatars/
+backend/static/*.part
+backend/static/.merge_*.part
+
+# ---- 打包/备份产物（可能混入 .env 与数据库）----
+*.zip
+*.7z
+*.rar
+backend/*.tar.gz
+*.bak
+*.backup
+*.orig
+*.rej
+
+# ---- Python ----
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- Node ----
+frontend/node_modules/
+frontend/dist/
+frontend/.netlify/
+node_modules/
+frontend/pnpm-lock.yaml
+npm-debug.log*
+yarn-error.log*
+
+# ---- 本地调试产物 / 截图 / IDE ----
+.local-logs/
+.shot/
+.ui-preview/
+.verify-ui/
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ---- 发布打包产物（本地生成，不入库）----
+release/
+
+
+# ---- 本地笔记 ----
+指令.txt
+

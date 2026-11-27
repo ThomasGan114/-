@@ -1,20 +1,41 @@
 <template>
-  <div class="vote-page">
-    <div class="container mt-4">
-      <h1 class="page-title">投票</h1>
-      <p class="page-desc">点击卡片上的红色（赞成）或蓝色（反对）即可投票；每个投票每台设备只能投一次。</p>
+  <div class="ui-page vote-page">
+    <template v-if="loading">
+      <div class="vote-loading">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span>正在加载投票…</span>
+      </div>
+    </template>
 
-      <div v-if="loading" class="text-center py-5">
-        <div class="spinner-border" role="status">
-          <span class="visually-hidden">加载中...</span>
+    <template v-else>
+      <header class="ui-page-header">
+        <div class="ui-page-header-main">
+          <h1 class="ui-page-title">投票</h1>
+          <p class="ui-page-sub">校园里的小投票，投一票听听大家怎么想。每个投票每台设备限投一次。</p>
         </div>
+        <div class="ui-page-actions">
+          <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="openCreate">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+            发起投票
+          </button>
+        </div>
+      </header>
+
+      <div v-if="loadError" class="ui-empty vote-empty">
+        <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        <p class="ui-empty-title">加载失败</p>
+        <p class="ui-empty-sub">{{ loadError }}</p>
+        <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="loadPolls">重试</button>
       </div>
 
-      <div v-else-if="loadError" class="alert alert-danger">{{ loadError }}</div>
-
-      <div v-else-if="polls.length === 0" class="empty-box">
-        <i class="bi bi-bar-chart"></i>
-        <p>还没有投票，点右下角的「发起投票」发起第一个吧</p>
+      <div v-else-if="polls.length === 0" class="ui-empty vote-empty">
+        <i class="bi bi-bar-chart" aria-hidden="true"></i>
+        <p class="ui-empty-title">还没有投票</p>
+        <p class="ui-empty-sub">发起第一个校园投票，看看大家的想法。</p>
+        <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="openCreate">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+          发起投票
+        </button>
       </div>
 
       <div v-else class="poll-list">
@@ -22,64 +43,95 @@
           v-for="poll in polls"
           :key="poll.id"
           :poll="poll"
-          :pending="pendingId === poll.id"
+          :pending="votingId === poll.id"
+          :disabled="!!votingId"
           @vote="handleVote"
         />
       </div>
+    </template>
 
-      <div v-if="actionError" class="alert alert-warning mt-3 mb-0">{{ actionError }}</div>
-    </div>
-
-    <!-- 右下角：发起投票 -->
-    <button class="fab" type="button" @click="openCreate">
-      <i class="bi bi-plus-lg"></i>
-      <span>发起投票</span>
-    </button>
-
-    <!-- 发起投票小窗 -->
+    <!-- 发起投票弹窗 -->
     <Modal
       :visible="showCreateModal"
-      :show-close="false"
+      title="发起投票"
       :show-footer="true"
       @close="closeCreate"
       @update:visible="handleCreateModalUpdate"
     >
       <template #default>
-        <div class="create-modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">
-              <i class="bi bi-bar-chart me-2"></i>发起投票
-            </h5>
+        <div class="create-form">
+          <label class="create-label" for="poll-title">投票内容</label>
+          <textarea
+            id="poll-title"
+            ref="titleInput"
+            v-model="newTitle"
+            class="ui-textarea create-textarea"
+            rows="3"
+            :maxlength="TITLE_MAX_LENGTH"
+            placeholder="例如：食堂是否应该延长晚餐供应时间？"
+            @keydown.ctrl.enter="handleCreate"
+          ></textarea>
+
+          <div class="create-options-head">
+            <span class="create-label">选项</span>
+            <span class="ui-faint">{{ newOptions.length }}/{{ OPTION_MAX_COUNT }} · 至少 {{ OPTION_MIN_COUNT }} 项</span>
           </div>
-          <div class="modal-body">
-            <textarea
-              ref="titleInput"
-              v-model="newTitle"
-              class="poll-textarea"
-              rows="4"
-              :maxlength="TITLE_MAX_LENGTH"
-              placeholder="输入投票内容（纯文本），例如：食堂是否应该延长晚餐供应时间？"
-              @input="createError = ''"
-              @keydown.ctrl.enter="handleCreate"
-            ></textarea>
-            <div class="counter">
-              <span :class="{ 'near-limit': newTitle.length >= TITLE_MAX_LENGTH - 20 }">
-                {{ newTitle.length }}/{{ TITLE_MAX_LENGTH }}
-              </span>
+
+          <div class="create-options">
+            <div v-for="(option, index) in newOptions" :key="index" class="create-option-row">
+              <span class="create-option-index" aria-hidden="true">{{ index + 1 }}</span>
+              <input
+                v-model="newOptions[index]"
+                type="text"
+                class="ui-input create-option-input"
+                :maxlength="OPTION_MAX_LENGTH"
+                :placeholder="`选项 ${index + 1}`"
+                :aria-label="`选项 ${index + 1}`"
+                @keydown.enter.prevent="handleOptionEnter(index)"
+              >
+              <button
+                type="button"
+                class="create-option-remove"
+                :disabled="newOptions.length <= OPTION_MIN_COUNT"
+                aria-label="删除该选项"
+                title="删除该选项"
+                @click="removeOption(index)"
+              >
+                <i class="bi bi-x-lg"></i>
+              </button>
             </div>
-            <div v-if="createError" class="alert alert-danger mt-2 mb-0 py-2">{{ createError }}</div>
+          </div>
+
+          <div class="create-options-actions">
+            <button
+              type="button"
+              class="ui-btn ui-btn--sm"
+              :disabled="newOptions.length >= OPTION_MAX_COUNT"
+              @click="addOption"
+            >
+              <i class="bi bi-plus-lg" aria-hidden="true"></i>
+              添加选项
+            </button>
+            <span class="ui-faint">每个选项不超过 {{ OPTION_MAX_LENGTH }} 字</span>
+          </div>
+
+          <div class="create-counter">
+            <span class="ui-faint">发起后其他人可在校园墙与投票页直接参与</span>
+            <span :class="{ 'near-limit': newTitle.length >= TITLE_MAX_LENGTH - 20 }">
+              {{ newTitle.length }}/{{ TITLE_MAX_LENGTH }}
+            </span>
           </div>
         </div>
       </template>
       <template #footer>
-        <button type="button" class="btn btn-secondary" @click="closeCreate">取消</button>
+        <button type="button" class="ui-btn" :disabled="creating" @click="closeCreate">取消</button>
         <button
           type="button"
-          class="btn btn-primary"
-          :disabled="creating || !newTitle.trim()"
+          class="ui-btn ui-btn--primary"
+          :disabled="creating || !canCreate"
           @click="handleCreate"
         >
-          <span v-if="creating" class="spinner-border spinner-border-sm me-2"></span>
+          <span v-if="creating" class="ui-spinner create-spinner" aria-hidden="true"></span>
           {{ creating ? '发布中…' : '发布' }}
         </button>
       </template>
@@ -88,24 +140,36 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import PollCard from '../components/PollCard.vue'
 import Modal from '../components/Modal.vue'
-import { fetchPolls, createPoll, submitVote, TITLE_MAX_LENGTH } from '../services/polls'
+import {
+  createPoll,
+  fetchPolls,
+  submitVote,
+  TITLE_MAX_LENGTH,
+  OPTION_MIN_COUNT,
+  OPTION_MAX_COUNT,
+  OPTION_MAX_LENGTH
+} from '../services/polls'
+import { toast } from '../utils/toast'
 
 const polls = ref([])
 const loading = ref(true)
 const loadError = ref('')
-const actionError = ref('')
-const pendingId = ref('')
-let errorTimer = null
 
-// 发起投票
 const showCreateModal = ref(false)
 const newTitle = ref('')
-const createError = ref('')
+const newOptions = ref(['', ''])
 const creating = ref(false)
 const titleInput = ref(null)
+const votingId = ref('')
+
+const canCreate = computed(() => {
+  if (!newTitle.value.trim()) return false
+  if (newOptions.value.length < OPTION_MIN_COUNT || newOptions.value.length > OPTION_MAX_COUNT) return false
+  return newOptions.value.every((option) => String(option || '').trim())
+})
 
 const loadPolls = async () => {
   loading.value = true
@@ -113,43 +177,36 @@ const loadPolls = async () => {
   try {
     polls.value = await fetchPolls()
   } catch (error) {
-    loadError.value = error.message || '加载投票失败，请稍后重试'
+    loadError.value = error?.message || '加载投票失败，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
-const showActionError = (message) => {
-  actionError.value = message
-  if (errorTimer) clearTimeout(errorTimer)
-  errorTimer = setTimeout(() => {
-    actionError.value = ''
-  }, 3000)
-}
-
 const handleVote = async (pollId, choice) => {
-  if (pendingId.value) return
-  pendingId.value = pollId
-  actionError.value = ''
+  if (votingId.value) return
+  votingId.value = pollId
   try {
     const updated = await submitVote(pollId, choice)
-    // 只替换这一条数据，不整页刷新
-    polls.value = polls.value.map((poll) => (poll.id === pollId ? updated : poll))
+    polls.value = polls.value.map((poll) => (poll.id === updated.id ? updated : poll))
+    toast.success('投票成功')
   } catch (error) {
-    showActionError(error.message || '投票失败，请稍后重试')
+    toast.error(error?.message || '投票失败，请稍后重试')
   } finally {
-    pendingId.value = ''
+    votingId.value = ''
   }
+}
+
+const resetCreateForm = () => {
+  newTitle.value = ''
+  newOptions.value = ['', '']
 }
 
 const openCreate = async () => {
-  newTitle.value = ''
-  createError.value = ''
+  resetCreateForm()
   showCreateModal.value = true
   await nextTick()
-  if (titleInput.value) {
-    titleInput.value.focus()
-  }
+  titleInput.value?.focus?.()
 }
 
 const closeCreate = () => {
@@ -161,203 +218,227 @@ const handleCreateModalUpdate = (value) => {
   showCreateModal.value = value
 }
 
+const addOption = () => {
+  if (newOptions.value.length >= OPTION_MAX_COUNT) return
+  newOptions.value = [...newOptions.value, '']
+}
+
+const removeOption = (index) => {
+  if (newOptions.value.length <= OPTION_MIN_COUNT) return
+  newOptions.value = newOptions.value.filter((_, optionIndex) => optionIndex !== index)
+}
+
+// 选项输入框里按回车：最后一格且未到上限时补充一个新选项
+const handleOptionEnter = (index) => {
+  if (index === newOptions.value.length - 1 && newOptions.value.length < OPTION_MAX_COUNT) {
+    addOption()
+    nextTick(() => {
+      const inputs = document.querySelectorAll('.create-option-input')
+      inputs[inputs.length - 1]?.focus?.()
+    })
+  }
+}
+
 const handleCreate = async () => {
   if (creating.value) return
   const text = newTitle.value.trim()
   if (!text) {
-    createError.value = '请输入投票内容'
+    toast.warning('请输入投票内容')
     return
   }
+
+  const options = newOptions.value.map((option) => String(option ?? '').trim())
+  if (options.length < OPTION_MIN_COUNT) {
+    toast.warning(`至少需要 ${OPTION_MIN_COUNT} 个选项`)
+    return
+  }
+  if (options.length > OPTION_MAX_COUNT) {
+    toast.warning(`最多支持 ${OPTION_MAX_COUNT} 个选项`)
+    return
+  }
+  if (options.some((option) => !option)) {
+    toast.warning('选项内容不能为空')
+    return
+  }
+  if (new Set(options).size !== options.length) {
+    toast.warning('选项内容不能重复')
+    return
+  }
+
   creating.value = true
-  createError.value = ''
   try {
-    const poll = await createPoll(text)
-    polls.value = [poll, ...polls.value]
-    showCreateModal.value = false
+    await createPoll(text, options)
     newTitle.value = ''
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    newOptions.value = ['', '']
+    showCreateModal.value = false
+    toast.success('发起投票成功')
+    await loadPolls()
   } catch (error) {
-    createError.value = error.message || '发起投票失败，请稍后重试'
+    toast.error(error?.message || '发起投票失败，请稍后重试')
   } finally {
     creating.value = false
   }
 }
 
 onMounted(loadPolls)
-
-onUnmounted(() => {
-  if (errorTimer) clearTimeout(errorTimer)
-})
 </script>
 
 <style scoped>
 .vote-page {
-  width: 100%;
-  /* 给右下角的悬浮按钮留出空间 */
-  padding-bottom: 96px;
+  padding-top: 36px;
 }
 
-.page-title {
-  font-size: 1.6rem;
-  font-weight: 700;
-  margin-bottom: 6px;
-  color: var(--text-primary, #333);
+.vote-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 80px 16px;
+  color: var(--ui-ink-3);
+  font-size: 14px;
 }
 
-.page-desc {
-  font-size: 0.9rem;
-  margin-bottom: 20px;
-  color: var(--text-secondary, #666);
+.vote-empty {
+  padding: 72px 24px;
 }
 
 .poll-list {
   display: flex;
   flex-direction: column;
+  gap: 14px;
 }
 
-/* 空状态 */
-.empty-box {
-  padding: 48px 20px;
-  text-align: center;
-  background: var(--card-bg, #ffffff);
-  border: 1px solid var(--border-color, #e0e0e0);
-  border-radius: 14px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-  color: var(--text-secondary, #666);
-}
-
-.empty-box i {
-  display: block;
-  margin-bottom: 12px;
-  font-size: 2.4rem;
-  color: var(--primary-color, #ff0073);
-}
-
-.empty-box p {
-  margin: 0;
-  font-size: 0.95rem;
-}
-
-/* 右下角悬浮按钮（与校园墙页面的 FAB 同款配色/阴影） */
-.fab {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1000;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 56px;
-  padding: 0 22px;
-  border: none;
-  border-radius: 28px;
-  background: var(--primary-color, #ff0073);
-  color: #ffffff;
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 4px 20px rgba(255, 0, 115, 0.4);
-  transition: background-color 0.3s, transform 0.3s, box-shadow 0.3s;
-}
-
-.fab i {
-  font-size: 1.15rem;
-}
-
-.fab:hover {
-  background: var(--primary-dark, #cc005c);
-  transform: translateY(-3px) scale(1.03);
-  box-shadow: 0 6px 25px rgba(255, 0, 115, 0.5);
-}
-
-.fab:active {
-  transform: translateY(-1px) scale(1);
-}
-
-/* 发起投票弹窗 */
-.create-modal-content {
+.create-form {
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  gap: 12px;
 }
 
-.create-modal-content .modal-header {
-  background: var(--card-bg, white);
-  padding: 16px 20px;
+.create-label {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ui-ink-2);
 }
 
-.create-modal-content .modal-title {
-  margin: 0;
-  color: var(--primary-color);
-  font-weight: 600;
-  font-size: 1.2rem;
+.create-textarea {
+  min-height: 84px;
+  font-size: 15px;
+  line-height: 1.65;
 }
 
-.create-modal-content .modal-body {
-  background: var(--card-bg, white);
-  padding: 20px;
+/* 自定义选项 */
+.create-options-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
 }
 
-.poll-textarea {
-  width: 100%;
-  padding: 16px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  font-size: 1rem;
-  line-height: 1.6;
-  resize: none;
-  background: var(--input-bg, #f5f5f5);
-  color: var(--text-primary, #333);
-  transition: border-color 0.3s;
+.create-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.poll-textarea:focus {
-  outline: none;
-  border-color: var(--primary-color);
+.create-option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.counter {
-  margin-top: 6px;
-  text-align: right;
-  font-size: 0.8rem;
-  color: var(--text-secondary, #999);
+.create-option-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--ui-surface-2);
+  color: var(--ui-ink-3);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
-.counter .near-limit {
-  color: #e53935;
+.create-option-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
 }
 
-.btn-primary {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
+.create-option-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 11px;
+  transition: background-color var(--ui-transition), color var(--ui-transition);
 }
 
-.btn-primary:hover {
-  background: var(--primary-dark);
-  border-color: var(--primary-dark);
+.create-option-remove:not(:disabled):hover {
+  background: var(--ui-bad-soft);
+  color: var(--ui-bad);
 }
 
-.btn-primary:disabled {
-  opacity: 0.6;
+.create-option-remove:disabled {
+  opacity: 0.3;
   cursor: not-allowed;
 }
 
-@media (max-width: 576px) {
-  .fab {
-    width: 56px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 50%;
-  }
+.create-options-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 
-  .fab span {
-    display: none;
+.create-options-actions .ui-faint {
+  font-size: 12px;
+}
+
+.create-counter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.create-counter .near-limit {
+  color: var(--ui-bad);
+  font-weight: 600;
+}
+
+.create-spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  border-top-color: currentColor;
+}
+
+@media (max-width: 1024px) {
+  .vote-page {
+    padding-top: 22px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fab {
-    transition: none;
+@media (max-width: 480px) {
+  .vote-page {
+    padding-top: 16px;
+  }
+
+  .poll-list {
+    gap: 12px;
   }
 }
 </style>

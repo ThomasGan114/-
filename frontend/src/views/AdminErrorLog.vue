@@ -1,168 +1,91 @@
 <template>
-  <div class="admin-error-log-page">
-    <div class="container-fluid">
-      <div class="row">
-        <div class="col-md-3 col-lg-2 bg-dark text-white p-3">
-          <div class="sidebar">
-            <h4 class="mb-4">管理后台</h4>
-            <ul class="nav flex-column">
-              <li class="nav-item mb-2">
-                <router-link to="/admin" class="nav-link text-white">
-                  <i class="bi bi-speedometer2 me-2"></i>仪表盘
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/wall" class="nav-link text-white">
-                  <i class="bi bi-chat-quote me-2"></i>留言管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/notice" class="nav-link text-white">
-                  <i class="bi bi-megaphone me-2"></i>公告管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/log" class="nav-link text-white">
-                  <i class="bi bi-file-text me-2"></i>日志查看
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/error_log" class="nav-link text-white active">
-                  <i class="bi bi-exclamation-triangle me-2"></i>错误日志
-                </router-link>
-              </li>
-            </ul>
-            <hr class="my-4">
-            <button class="btn btn-outline-light w-100" @click="handleLogout">
-              <i class="bi bi-box-arrow-right me-2"></i>退出登录
-            </button>
-          </div>
-        </div>
-        <div class="col-md-9 col-lg-10 p-4">
-          <div class="admin-content">
-            <div class="d-flex justify-content-between align-items-center mb-4">
-              <h2>错误日志</h2>
-              <div class="d-flex gap-2">
-                <div class="input-group" style="width: 300px;">
-                  <input 
-                    type="text" 
-                    class="form-control" 
-                    v-model="searchQuery" 
-                    placeholder="搜索错误..."
-                    @keyup.enter="loadLogs"
-                  >
-                  <button class="btn btn-primary" @click="loadLogs">
-                    <i class="bi bi-search"></i>
-                  </button>
-                </div>
-                <button class="btn btn-outline-primary" @click="loadLogs">
-                  <i class="bi bi-arrow-clockwise"></i> 刷新
-                </button>
-              </div>
-            </div>
+  <div class="ui-page admin-error-log-page">
+    <UiPageHeader title="错误日志" subtitle="用于排查后端异常。前端加载或接口出错时也请先看这里。">
+      <template #actions>
+        <button type="button" class="ui-btn ui-btn--sm" :disabled="loading" @click="loadLogs">
+          <i class="bi bi-arrow-clockwise" :class="{ spin: loading }"></i>
+          刷新
+        </button>
+      </template>
+    </UiPageHeader>
 
-            <!-- 统计卡片 -->
-            <div class="row mb-4">
-              <div class="col-md-3">
-                <div class="card stat-card">
-                  <div class="card-body text-center">
-                    <h3 class="text-danger">{{ logs.length }}</h3>
-                    <p class="text-muted mb-0">错误日志数</p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3">
-                <div class="card stat-card">
-                  <div class="card-body text-center">
-                    <h3 class="text-warning">{{ todayErrors }}</h3>
-                    <p class="text-muted mb-0">今日错误</p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3">
-                <div class="card stat-card">
-                  <div class="card-body text-center">
-                    <h3 class="text-info">{{ httpErrors }}</h3>
-                    <p class="text-muted mb-0">HTTP错误</p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-3">
-                <div class="card stat-card">
-                  <div class="card-body text-center">
-                    <h3 class="text-secondary">{{ systemErrors }}</h3>
-                    <p class="text-muted mb-0">系统错误</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminNav />
 
-            <!-- 日志列表 -->
-            <div class="card">
-              <div class="card-body p-0">
-                <div v-if="loading" class="text-center py-5">
-                  <div class="spinner-border text-primary" role="status"></div>
-                  <p class="mt-2 text-muted">加载中...</p>
-                </div>
-                <div v-else-if="logs.length === 0" class="text-center py-5 text-muted">
-                  <i class="bi bi-check-circle fs-1 text-success"></i>
-                  <p class="mt-2">暂无错误日志</p>
-                </div>
-                <div v-else class="log-container">
-                  <div v-for="(log, index) in logs" :key="index" class="log-item">
-                    <div class="log-index">{{ index + 1 }}</div>
-                    <div class="log-content-wrapper">
-                      <div class="log-content">{{ log }}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+    <section class="error-stats">
+      <div class="ui-card error-stat">
+        <strong>{{ logs.length }}</strong>
+        <span>错误日志数</span>
       </div>
+      <div class="ui-card error-stat">
+        <strong>{{ todayErrors }}</strong>
+        <span>今日错误</span>
+      </div>
+      <div class="ui-card error-stat">
+        <strong>{{ httpErrors }}</strong>
+        <span>HTTP 错误</span>
+      </div>
+      <div class="ui-card error-stat">
+        <strong>{{ systemErrors }}</strong>
+        <span>系统错误</span>
+      </div>
+    </section>
+
+    <div class="error-toolbar ui-card">
+      <form class="ui-search error-search" role="search" @submit.prevent="loadLogs">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input v-model="searchQuery" type="search" placeholder="搜索错误内容…" aria-label="搜索错误日志">
+      </form>
+      <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="loadLogs">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        搜索
+      </button>
+    </div>
+
+    <div class="ui-card error-card">
+      <div v-if="loading" class="error-loading">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span>加载中…</span>
+      </div>
+      <div v-else-if="logs.length === 0" class="ui-empty error-empty">
+        <i class="bi bi-check-circle" aria-hidden="true"></i>
+        <p class="ui-empty-title">暂无错误日志</p>
+        <p class="ui-empty-sub">{{ searchQuery ? '换个关键词试试。' : '服务运行正常。' }}</p>
+      </div>
+      <ul v-else class="error-list">
+        <li v-for="(log, index) in logs" :key="`${index}-${String(log).slice(0, 40)}`" class="error-item">
+          <span class="error-index">{{ index + 1 }}</span>
+          <span class="error-content">{{ log }}</span>
+        </li>
+      </ul>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
 import api from '../services/api'
-
-const router = useRouter()
+import { toast } from '../utils/toast'
+import UiPageHeader from '../components/UiPageHeader.vue'
+import AdminNav from '../components/AdminNav.vue'
 
 const loading = ref(false)
 const logs = ref([])
 const searchQuery = ref('')
 
 const todayErrors = computed(() => {
-  const today = new Date().toISOString().split('T')[0]
-  return logs.value.filter(log => log.includes(today)).length
+  // 后端日志时间戳是本地时间，用本地日期统计（toISOString 是 UTC，会差 8 小时）
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return logs.value.filter((log) => log.includes(today)).length
 })
 
-const httpErrors = computed(() => {
-  return logs.value.filter(log => 
-    log.includes('HTTP') || 
-    log.includes('404') || 
-    log.includes('500') || 
-    log.includes('403')
-  ).length
-})
+const httpErrors = computed(() => logs.value.filter((log) =>
+  log.includes('HTTP') || log.includes('404') || log.includes('500') || log.includes('403')
+).length)
 
-const systemErrors = computed(() => {
-  return logs.value.filter(log => 
-    log.includes('Error') || 
-    log.includes('Exception') || 
-    log.includes('Traceback')
-  ).length
-})
-
-const handleLogout = async () => {
-  localStorage.removeItem('admin_user')
-  localStorage.removeItem('admin_password')
-  router.push('/admin/login')
-}
+const systemErrors = computed(() => logs.value.filter((log) =>
+  log.includes('Error') || log.includes('Exception') || log.includes('Traceback')
+).length)
 
 const loadLogs = async () => {
   loading.value = true
@@ -172,91 +95,160 @@ const loadLogs = async () => {
       logs.value = res.data.log_content || []
     }
   } catch (error) {
-    console.error('加载错误日志失败:', error)
+    toast.error('加载错误日志失败: ' + (error?.message || '未知错误'))
   } finally {
     loading.value = false
   }
 }
 
-onMounted(() => {
-  loadLogs()
-})
+onMounted(loadLogs)
 </script>
 
 <style scoped>
 .admin-error-log-page {
-  background-color: var(--bg-color);
-  min-height: 100vh;
+  padding-top: 36px;
 }
 
-.sidebar {
-  position: sticky;
-  top: 0;
+.error-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
-.nav-link {
-  padding: 10px 15px;
-  border-radius: 5px;
-  transition: all 0.3s;
-}
-
-.nav-link:hover {
-  background-color: rgba(255,255,255,0.1);
-}
-
-.nav-link.active {
-  background-color: #FF0073;
-}
-
-.admin-content {
-  background: var(--card-bg);
-  border-radius: 10px;
-  padding: 20px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-}
-
-.stat-card {
-  border: none;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-}
-
-.log-container {
-  max-height: 600px;
-  overflow-y: auto;
-}
-
-.log-item {
+.error-stat {
   display: flex;
-  padding: 12px 20px;
-  border-bottom: 1px solid #eee;
-  font-family: 'Consolas', 'Monaco', monospace;
-  font-size: 12px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px;
 }
 
-.log-item:hover {
-  background-color: #fff8f8;
+.error-stat strong {
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
-.log-item:last-child {
+.error-stat span {
+  font-size: 12.5px;
+  color: var(--ui-ink-3);
+}
+
+.error-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.error-search {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: none;
+  background: var(--ui-surface-2);
+  box-shadow: none;
+}
+
+.error-card {
+  overflow: hidden;
+}
+
+.error-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.error-item {
+  display: flex;
+  gap: 14px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--ui-line);
+  font-family: var(--ui-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.error-item:last-child {
   border-bottom: none;
 }
 
-.log-index {
-  color: #dc3545;
-  min-width: 40px;
-  margin-right: 15px;
-  font-weight: bold;
+.error-item:hover {
+  background: var(--ui-surface-2);
 }
 
-.log-content-wrapper {
+.error-index {
+  flex-shrink: 0;
+  min-width: 30px;
+  color: var(--ui-bad);
+  font-weight: 700;
+}
+
+.error-content {
   flex: 1;
-  overflow-x: auto;
+  min-width: 0;
+  color: var(--ui-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
-.log-content {
-  color: #333;
-  white-space: pre-wrap;
-  word-break: break-all;
+.error-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 0;
+  color: var(--ui-ink-3);
+  font-size: 13.5px;
+}
+
+.error-empty {
+  padding: 52px 20px;
+}
+
+.error-empty > i {
+  color: var(--ui-ok);
+}
+
+.spin {
+  animation: ui-spin 900ms linear infinite;
+}
+
+@media (max-width: 1024px) {
+  .admin-error-log-page {
+    padding-top: 22px;
+  }
+}
+
+@media (max-width: 720px) {
+  .error-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .error-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .error-search {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-error-log-page {
+    padding-top: 16px;
+  }
+
+  .error-stat {
+    padding: 12px;
+  }
+
+  .error-stat strong {
+    font-size: 19px;
+  }
 }
 </style>

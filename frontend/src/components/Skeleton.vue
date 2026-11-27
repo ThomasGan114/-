@@ -242,3 +242,18 @@ const customStyle = computed(() => {
   border: 1px solid var(--border-color, #e0e0e0);
 }
 </style>
+<style scoped>
+/* ===== 新版主题覆盖 ===== */
+.skeleton {
+  background: linear-gradient(90deg, var(--ui-surface-2) 25%, var(--ui-surface-3) 50%, var(--ui-surface-2) 75%);
+  background-size: 200% 100%;
+  border-radius: 8px;
+}
+
+.skeleton-avatar,
+.skeleton-avatar-large,
+.skeleton-avatar-small {
+  border: none;
+  box-shadow: none;
+}
+</style>

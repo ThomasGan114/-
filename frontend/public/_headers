@@ -1,0 +1,19 @@
+# 通过 CLI 直接发布时由这个文件生效（netlify.toml 里也有同样规则，供 Git 构建使用）
+# CSP 说明：
+#   · 统计脚本已本地化（/umami.js），script-src 不再需要第三方域名
+#   · style-src 放开 inline：Vue 的 :style / 第三方组件会写内联样式
+#   · connect-src 保留 umami 云端的采集域名（脚本默认上报到 gateway.umami.is）
+#   · frame-src 允许 self/blob：文件预览弹窗用 iframe 打开本地 PDF
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), geolocation=(), microphone=(self)
+  X-Permitted-Cross-Domain-Policies: none
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://gateway.umami.is https://cloud.umami.is; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests

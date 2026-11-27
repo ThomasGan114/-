@@ -14,7 +14,12 @@ router = APIRouter()
 @router.post("/login")
 async def login(request: Request):
     """预留的登录接口 - 未来实现用户名密码登录"""
-    data = await request.json()
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
     username = data.get('username')
     password = data.get('password')
     

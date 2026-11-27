@@ -29,7 +29,17 @@ try:
 except (AttributeError, ValueError):
     pass
 
-DB_PATH = os.path.join(BASE, 'static', 'messages', 'messages.db')
+
+def resolve_db_path():
+    """留言库位置：新版本在 data/messages/，旧版本在 static/messages/"""
+    for relative in (('data', 'messages', 'messages.db'), ('static', 'messages', 'messages.db')):
+        candidate = os.path.join(BASE, *relative)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(BASE, 'data', 'messages', 'messages.db')
+
+
+DB_PATH = resolve_db_path()
 UPLOADS = os.path.join(BASE, 'static', 'uploads')
 TINY = os.path.join(BASE, 'static', 'tiny_files')
 

@@ -1,54 +1,50 @@
 <template>
-  <div class="admin-login-page">
-    <div class="container">
-      <div class="row justify-content-center align-items-center" style="min-height: 100vh;">
-        <div class="col-md-6 col-lg-4">
-          <div class="card">
-            <div class="card-body p-5">
-              <div class="text-center mb-4">
-                <h2>管理员登录</h2>
-                <p class="text-muted">请输入管理员账号和密码</p>
-              </div>
-              <form @submit.prevent="handleLogin">
-                <div class="mb-3">
-                  <label for="username" class="form-label">用户名</label>
-                  <input
-                    type="text"
-                    class="form-control"
-                    id="username"
-                    v-model="formData.username"
-                    required
-                    placeholder="请输入用户名"
-                  >
-                </div>
-                <div class="mb-3">
-                  <label for="password" class="form-label">密码</label>
-                  <input
-                    type="password"
-                    class="form-control"
-                    id="password"
-                    v-model="formData.password"
-                    required
-                    placeholder="请输入密码"
-                  >
-                </div>
-                <div v-if="error" class="alert alert-danger mb-3">
-                  {{ error }}
-                </div>
-                <button type="submit" class="btn btn-primary w-100" :disabled="loading">
-                  <span v-if="loading" class="spinner-border spinner-border-sm me-2"></span>
-                  登录
-                </button>
-              </form>
-              <div class="text-center mt-3">
-                <router-link to="/" class="text-decoration-none">
-                  <i class="bi bi-arrow-left me-1"></i>返回首页
-                </router-link>
-              </div>
-            </div>
-          </div>
-        </div>
+  <div class="ui-page admin-login-page">
+    <div class="ui-card login-card">
+      <div class="login-brand">
+        <img src="/favicon.png" alt="深高园校园墙" class="login-mark" />
+        <h1 class="login-title">管理后台登录</h1>
+        <p class="login-sub">仅限管理员使用</p>
       </div>
+
+      <form class="login-form" @submit.prevent="handleLogin">
+        <label class="login-field">
+          <span class="login-label">用户名</span>
+          <input
+            id="username"
+            v-model="formData.username"
+            type="text"
+            class="ui-input"
+            placeholder="请输入用户名"
+            autocomplete="username"
+            required
+          >
+        </label>
+        <label class="login-field">
+          <span class="login-label">密码</span>
+          <input
+            id="password"
+            v-model="formData.password"
+            type="password"
+            class="ui-input"
+            placeholder="请输入密码"
+            autocomplete="current-password"
+            required
+          >
+        </label>
+
+        <p v-if="error" class="login-error" role="alert">{{ error }}</p>
+
+        <button type="submit" class="ui-btn ui-btn--primary ui-btn--block ui-btn--lg" :disabled="loading">
+          <span v-if="loading" class="ui-spinner login-spinner" aria-hidden="true"></span>
+          {{ loading ? '登录中…' : '登录' }}
+        </button>
+      </form>
+
+      <router-link to="/" class="login-back">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+        返回首页
+      </router-link>
     </div>
   </div>
 </template>
@@ -60,11 +56,7 @@ import api from '../services/api'
 
 const router = useRouter()
 
-const formData = ref({
-  username: '',
-  password: ''
-})
-
+const formData = ref({ username: '', password: '' })
 const loading = ref(false)
 const error = ref('')
 
@@ -74,18 +66,21 @@ const handleLogin = async () => {
 
   try {
     const response = await api.adminLogin(formData.value)
-    if (response.status === 200) {
-      if(response.data.success){
-        console.log('登录成功')
-        localStorage.setItem('admin_user', formData.value.username)
-        localStorage.setItem('admin_password', formData.value.password)
-        router.push('/admin')
-      } else {
-        error.value = response.data.message
-      }
+    if (response.data && response.data.success) {
+      // 会话由后端 HttpOnly 签名 cookie 承载，前端不保存任何管理员凭据
+      const redirect = router.currentRoute.value.query.redirect
+      const target = (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//'))
+        ? redirect
+        : '/admin'
+      router.push(target)
+    } else {
+      error.value = (response.data && response.data.error) || '用户名或密码错误'
     }
   } catch (err) {
-    error.value = '用户名或密码错误'
+    const backendMessage = err?.response?.data?.error || err?.message
+    error.value = (typeof backendMessage === 'string' && backendMessage.trim())
+      ? backendMessage
+      : '用户名或密码错误'
   } finally {
     loading.value = false
   }
@@ -94,29 +89,103 @@ const handleLogin = async () => {
 
 <style scoped>
 .admin-login-page {
-  background: linear-gradient(135deg, #FF4D9E 0%, #CC005C 100%);
-  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100dvh - 140px);
+  padding-top: 24px;
 }
 
-.card {
-  border: none;
-  border-radius: 15px;
-  box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 30px 26px 24px;
 }
 
-.form-control {
-  border-radius: 8px;
-  padding: 12px;
+.login-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 22px;
 }
 
-.btn-primary {
-  background-color: #FF0073;
-  border-color: #FF0073;
-  padding: 12px;
+.login-mark {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: 999px;
+  background: var(--ui-surface-2);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  margin-bottom: 12px;
 }
 
-.btn-primary:hover {
-  background-color: #CC005C;
-  border-color: #CC005C;
+.login-title {
+  font-size: 20px;
+  font-weight: 750;
+}
+
+.login-sub {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink-2);
+}
+
+.login-error {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--ui-bad-soft);
+  color: var(--ui-bad);
+  font-size: 13px;
+}
+
+.login-spinner {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+  border-top-color: currentColor;
+}
+
+.login-back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 18px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+.login-back:hover {
+  color: var(--ui-brand-text);
+}
+
+@media (max-width: 480px) {
+  .admin-login-page {
+    min-height: auto;
+    padding-top: 12px;
+  }
+
+  .login-card {
+    padding: 24px 18px 20px;
+  }
 }
 </style>

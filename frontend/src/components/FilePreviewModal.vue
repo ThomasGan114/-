@@ -99,6 +99,9 @@
               @ended="onEnded"
               @volumechange="onVolumeChange"
               @click="onVideoClick"
+              @enterpictureinpicture="onEnterPictureInPicture"
+              @leavepictureinpicture="onLeavePictureInPicture"
+              @webkitpresentationmodechanged="onWebkitPresentationModeChanged"
             ></video>
 
             <div v-else-if="currentFileType === 'audio'" class="fv-audio-box">
@@ -149,6 +152,11 @@
                 :value="currentTime"
                 :style="seekStyle"
                 aria-label="播放进度"
+                @pointerdown="onSeekStart"
+                @pointerup="onSeekEnd"
+                @pointercancel="onSeekEnd"
+                @blur="onSeekEnd"
+                @change="onSeekEnd"
                 @input="onSeekInput"
               >
               <button class="fv-btn" :title="muted ? '取消静音' : '静音'" @click="toggleMute">
@@ -220,7 +228,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, nextTick } from 'vue'
+import { displayFileName, fileKind, getExtension } from '@/utils/fileTypes'
 
 const props = defineProps({
   files: { type: Array, default: () => [] },
@@ -253,6 +262,8 @@ const loop = ref(false)
 const isFullscreen = ref(false)
 const isPip = ref(false)
 const canPictureInPicture = ref(false)
+// 用户正在拖动进度条：期间忽略 timeupdate 回写，避免和拖动位置打架
+const isSeeking = ref(false)
 
 // ---------- 尺寸（可自由缩放，记住上次大小） ----------
 const MIN_WIDTH = 320
@@ -285,12 +296,17 @@ const seekStyle = computed(() => {
 
 // ---------- 文件信息 ----------
 const currentFile = computed(() => props.files[currentIndex.value] || '')
-const currentFileName = computed(() => {
-  const name = currentFile.value.split('_').pop() || ''
-  return name || '未命名文件'
-})
+const currentFileName = computed(() => displayFileName(currentFile.value) || '未命名文件')
 const currentFileUrl = computed(() => `${staticUrl}uploads/${currentFile.value}`)
-const currentFileType = computed(() => getFileType(currentFile.value))
+// 类型判断统一走 utils/fileTypes，避免和后端白名单 / 卡片上的判断对不上
+const currentFileType = computed(() => {
+  const kind = fileKind(currentFile.value)
+  if (kind !== 'file') return kind
+  const extension = getExtension(currentFile.value)
+  if (extension === 'pdf') return 'pdf'
+  if (/^(docx?|xlsx?|pptx?)$/.test(extension)) return 'office'
+  return 'other'
+})
 
 // ---------- 尺寸工具 ----------
 const viewportLimit = () => ({
@@ -663,6 +679,8 @@ const onLoadedMetadata = () => {
 }
 
 const onTimeUpdate = () => {
+  // 拖动进度条时不回写 currentTime，否则滑块会被视频的真实进度顶回去
+  if (isSeeking.value) return
   const video = videoRef.value
   if (!video) return
   currentTime.value = video.currentTime
@@ -690,12 +708,44 @@ const onEnded = () => {
   }
 }
 
-const onSeekInput = (event) => {
+// ---------- 进度条拖动 ----------
+// 拖动期间 @input 会高频触发，用 requestAnimationFrame 合并：每帧最多 seek 一次
+let seekFrame = 0
+let pendingSeekTime = null
+
+const flushSeek = () => {
+  if (seekFrame) {
+    cancelAnimationFrame(seekFrame)
+    seekFrame = 0
+  }
+  if (pendingSeekTime === null) return
   const video = videoRef.value
-  if (!video) return
+  if (video) video.currentTime = pendingSeekTime
+  pendingSeekTime = null
+}
+
+const onSeekStart = () => {
+  isSeeking.value = true
+}
+
+const onSeekEnd = () => {
+  isSeeking.value = false
+  // 松手时把最后一帧的 seek 立刻落地，避免停在旧位置
+  flushSeek()
+}
+
+const onSeekInput = (event) => {
   const value = Number(event.target.value)
   currentTime.value = value
-  video.currentTime = value
+  pendingSeekTime = value
+  if (seekFrame) return
+  seekFrame = requestAnimationFrame(() => {
+    seekFrame = 0
+    if (pendingSeekTime === null) return
+    const video = videoRef.value
+    if (video) video.currentTime = pendingSeekTime
+    pendingSeekTime = null
+  })
 }
 
 const onVolumeInput = (event) => {
@@ -759,6 +809,21 @@ const togglePictureInPicture = async () => {
   }
 }
 
+// 画中画状态以浏览器事件为准：用户可能直接点 PiP 小窗的关闭按钮
+const onEnterPictureInPicture = () => {
+  isPip.value = true
+}
+
+const onLeavePictureInPicture = () => {
+  isPip.value = false
+}
+
+// Safari 旧版没有标准事件，用 webkitpresentationmodechanged 兜底
+const onWebkitPresentationModeChanged = () => {
+  const video = videoRef.value
+  isPip.value = !!video && video.webkitPresentationMode === 'picture-in-picture'
+}
+
 // ---------- 全屏 ----------
 const toggleFullscreen = () => {
   const target = shellRef.value
@@ -778,23 +843,13 @@ const onFullscreenChange = () => {
   if (!isFullscreen.value) centerWindow()
 }
 
-// ---------- 文件类型 ----------
-const getFileType = (file) => {
-  if (!file) return 'other'
-  const ext = file.split('.').pop().toLowerCase()
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'avif'].includes(ext)) return 'image'
-  if (['mp4', 'webm', 'mov', 'avi', 'mkv', 'flv', 'm4v'].includes(ext)) return 'video'
-  if (['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wma', 'amr'].includes(ext)) return 'audio'
-  if (ext === 'pdf') return 'pdf'
-  if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(ext)) return 'office'
-  return 'other'
-}
-
+// ---------- 文件图标 ----------
+// 文件类型判断统一在 utils/fileTypes，这里只负责按扩展名挑图标
 const getOfficeViewerUrl = (fileUrl) => `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`
 
 const getFileIcon = (file) => {
   if (!file) return 'bi bi-file-earmark'
-  const ext = file.split('.').pop().toLowerCase()
+  const ext = getExtension(file)
   const map = {
     pdf: 'bi bi-file-earmark-pdf',
     doc: 'bi bi-file-earmark-word',
@@ -822,6 +877,14 @@ const resetMediaState = () => {
   duration.value = 0
   buffered.value = 0
   menuOpen.value = false
+  // 切文件时视频元素会重建，画中画状态随之重置
+  isPip.value = false
+  isSeeking.value = false
+  pendingSeekTime = null
+  if (seekFrame) {
+    cancelAnimationFrame(seekFrame)
+    seekFrame = 0
+  }
 }
 
 const startPlayback = () => {
@@ -846,6 +909,8 @@ const open = () => {
 const close = () => {
   if (!visible.value) return
   pauseMedia()
+  isSeeking.value = false
+  flushSeek()
   resetZoom()
   visible.value = false
   document.body.style.overflow = ''
@@ -868,24 +933,64 @@ const stepTo = (index) => {
 const prevFile = () => stepTo(currentIndex.value - 1)
 const nextFile = () => stepTo(currentIndex.value + 1)
 
-const downloadFile = () => {
+// 下载：优先 fetch 成 blob 再用 <a download> 保存，
+// 这样跨域静态资源也能以原始文件名下载；fetch 失败时回退到直接打开链接
+const downloadFile = async () => {
   if (!currentFile.value) return
-  const link = document.createElement('a')
-  link.href = currentFileUrl.value
-  link.download = currentFileName.value
-  link.target = '_blank'
-  link.rel = 'noopener'
-  link.click()
+  const fileName = displayFileName(currentFile.value)
+  const fileUrl = currentFileUrl.value
+  let objectUrl = ''
+  try {
+    const response = await fetch(fileUrl)
+    if (!response.ok) throw new Error(`下载失败：${response.status}`)
+    const blob = await response.blob()
+    objectUrl = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (error) {
+    // 跨域策略/网络异常时不阻塞用户：退回浏览器默认下载
+    const link = document.createElement('a')
+    link.href = fileUrl
+    link.download = fileName
+    link.target = '_blank'
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl)
+  }
 }
 
 // ---------- 键盘 ----------
+// 焦点在输入框/按钮里时不劫持按键：进度条、音量条和按钮都有自己的原生键盘操作
+const isEditableTarget = (target) => {
+  if (!target || typeof target !== 'object') return false
+  if (target.isContentEditable === true) return true
+  const tagName = String(target.tagName || '').toLowerCase()
+  return tagName === 'input' || tagName === 'textarea' || tagName === 'select' || tagName === 'button'
+}
+
 const onKeyDown = (event) => {
   if (!visible.value) return
+  // 带修饰键的组合键留给浏览器/系统
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+
+  if (event.key === 'Escape') {
+    // 全屏状态下 Esc 先只退出全屏，不关闭预览
+    if (document.fullscreenElement || document.webkitFullscreenElement) return
+    event.preventDefault()
+    close()
+    return
+  }
+
+  if (isEditableTarget(event.target)) return
+
   switch (event.key) {
-    case 'Escape':
-      event.preventDefault()
-      close()
-      break
     case 'ArrowLeft':
       event.preventDefault()
       prevFile()
@@ -925,30 +1030,57 @@ const onDocumentClick = () => {
   if (menuOpen.value) menuOpen.value = false
 }
 
-// ---------- 生命周期 ----------
-watch(() => props.files, () => {
-  if (!visible.value) return
-  const lastIndex = Math.max(props.files.length - 1, 0)
-  if (currentIndex.value > lastIndex) currentIndex.value = lastIndex
-})
+// ---------- 全局监听 ----------
+// 只有打开时才挂：每张卡片都会常驻渲染一份预览组件，
+// 无条件 onMounted 会让首屏 15 张卡片就堆上 90 个全局监听器
+let globalListenersBound = false
 
-onMounted(() => {
+const bindGlobalListeners = () => {
+  if (globalListenersBound) return
+  globalListenersBound = true
   document.addEventListener('keydown', onKeyDown)
   document.addEventListener('fullscreenchange', onFullscreenChange)
   document.addEventListener('webkitfullscreenchange', onFullscreenChange)
+  // capture 阶段用于点击任意位置关闭「更多」菜单
   document.addEventListener('click', onDocumentClick, true)
   window.addEventListener('resize', onViewportResize)
   window.addEventListener('orientationchange', onViewportResize)
-})
+}
 
-onBeforeUnmount(() => {
+const unbindGlobalListeners = () => {
+  if (!globalListenersBound) return
+  globalListenersBound = false
   document.removeEventListener('keydown', onKeyDown)
   document.removeEventListener('fullscreenchange', onFullscreenChange)
   document.removeEventListener('webkitfullscreenchange', onFullscreenChange)
   document.removeEventListener('click', onDocumentClick, true)
   window.removeEventListener('resize', onViewportResize)
   window.removeEventListener('orientationchange', onViewportResize)
+}
+
+// ---------- 生命周期 ----------
+watch(visible, (value) => {
+  if (value) bindGlobalListeners()
+  else unbindGlobalListeners()
+}, { immediate: true })
+
+watch(() => props.files, () => {
+  if (!visible.value) return
+  const lastIndex = Math.max(props.files.length - 1, 0)
+  if (currentIndex.value > lastIndex) currentIndex.value = lastIndex
+})
+
+onBeforeUnmount(() => {
+  // 兜底：组件被销毁时一定摘干净监听
+  unbindGlobalListeners()
   onResizeEnd()
+  onPanEnd()
+  isSeeking.value = false
+  pendingSeekTime = null
+  if (seekFrame) {
+    cancelAnimationFrame(seekFrame)
+    seekFrame = 0
+  }
   document.body.style.overflow = ''
   document.body.classList.remove('fv-resizing')
 })
@@ -1359,5 +1491,59 @@ defineExpose({ open, close })
 @media (max-height: 480px) {
   .fv-bar { padding: 4px 8px; }
   .fv-btn { width: 28px; height: 28px; }
+}
+</style>
+
+<style scoped>
+/* ===== 手机端适配：底栏避开手势条 / 按钮加大触控区域 ===== */
+.fv-overlay {
+  background: var(--ui-overlay);
+}
+
+@media (max-width: 640px) {
+  .fv-overlay {
+    padding: 6px;
+  }
+
+  .fv-window {
+    border-radius: 12px;
+  }
+
+  .fv-bar {
+    padding: 6px 8px;
+  }
+
+  .fv-bottombar {
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .fv-btn {
+    width: 38px;
+    height: 38px;
+    font-size: 1.05rem;
+  }
+
+  .fv-time {
+    min-width: 62px;
+    font-size: 0.75rem;
+  }
+
+  .fv-zoom-badge {
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    left: 8px;
+  }
+
+  .fv-audio-box {
+    padding: 16px;
+    gap: 16px;
+  }
+
+  .fv-other {
+    padding: 20px;
+  }
+
+  .fv-other-icon {
+    font-size: 3.5rem;
+  }
 }
 </style>

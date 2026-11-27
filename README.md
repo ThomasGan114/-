@@ -1,221 +1,162 @@
 # 深高园校园墙
 
-校园留言墙项目，按技术栈分为两个互不干扰的部分：
+深圳市高级中学高中园的校园匿名留言墙。无需登录即可匿名发帖、评论、点赞，支持图片 / 视频 / 音频上传、自定义投票、分区标签，适配手机与深浅色主题。
 
-| 目录 | 技术栈 | 职责 |
+- 线上地址：<https://sggzy.online>
+- 推荐环境：前端 Node.js 22 + 后端 Python 3.13
+- 项目形态：前后端分离，前端部署在 Netlify，后端部署在 Linux 服务器（systemd + Uvicorn）
+
+## 主要功能
+
+- **匿名留言**：发帖、评论（含楼中楼回复）、点赞 / 点踩，无账号体系
+- **多媒体**：图片、视频、音频、文档分片 / 直传，自动生成缩略图与视频预览图，支持在线预览
+- **投票**：发起时自定义 2–5 个选项，条形图实时展示占比；每台设备限投一次，后台可结束 / 删除投票
+- **浏览**：分区标签、搜索、按最新 / 最热 / 争议排序、热门留言
+- **后台管理**：留言审核与删除、公告管理、投票管理、操作日志、错误日志、权限细分
+- **体验**：响应式布局（桌面侧栏 / 手机底部导航）、跟随系统的深浅色主题、CSP 与安全响应头
+
+## 技术路线
+
+| 层次 | 技术 | 说明 |
 | --- | --- | --- |
-| [`frontend/`](frontend/) | **Vue 3 + Vite 7** | 网页前端：页面、组件、路由、样式、接口调用 |
-| [`backend/`](backend/) | **FastAPI + Uvicorn** | 后端 API：留言、评论、点赞、文件上传、公告、后台管理 |
-| [`pymongodb/`](pymongodb/) | Flask + MongoDB | 可选的用户/数据 API 服务，独立 git 子模块，**当前未接入**主流程 |
+| 前端框架 | Vue 3（`<script setup>`）+ Vite 7 + Vue Router 4 | 单页应用，路由按页面懒加载 |
+| UI / 交互 | 原生 CSS 变量设计系统 + Bootstrap 5 / Bootstrap Icons + dayjs | 深浅色 token、响应式、相对时间 |
+| 请求 / 录音 | axios（`withCredentials`）+ `@breezystack/lamejs` | 统一接口层，浏览器端录制 MP3 |
+| 后端框架 | FastAPI 0.142 + Uvicorn 0.54 | 异步 API、multipart 上传、静态文件 |
+| 数据存储 | SQLite（留言） + JSON 文件（投票/公告/审核/日志） + 文件系统（上传） | 单机部署、无需外部数据库 |
+| 媒体处理 | Pillow 13 + FFmpeg | 缩略图、视频预览图与 faststart 重封装 |
+| 安全 | itsdangerous 签名 Cookie、HttpOnly 会话、限流、上传归属校验、CSP | 详见 [安全与数据](#安全与数据) |
+| 部署 | Netlify（前端 + /api 反向代理）+ 腾讯云 Linux（后端）+ systemd | 前端 HTTPS 由 Netlify 提供 |
+| 质量保障 | pytest、pip-audit、npm audit、GitHub Actions | 推送 / PR 自动跑测试和依赖扫描 |
 
-两侧只通过 HTTP 接口耦合：前端所有请求都走 `/api/**`、`/static/**`、`/health`，开发环境由 Vite 代理转发到后端，互不依赖对方的源码。
+## 项目结构
 
-## 目录结构
-
-```
+```text
 campusWall/
-├── frontend/                     # ← Vue 3 前端
+├── frontend/                     # Vue 3 前端
 │   ├── src/
-│   │   ├── components/           # 组件（Layout、MessageCard、PollCard、Modal…）
-│   │   ├── views/                # 页面（Home、Wall、Vote、UserProfile、Admin*…）
-│   │   ├── services/             # 接口层（api.js、polls.js）
-│   │   ├── utils/                # 工具函数
-│   │   ├── assets/  App.vue  main.js  style.css
-│   ├── public/                   # 静态资源（favicon、_redirects 等原样拷贝到 dist）
-│   ├── index.html  vite.config.js  package.json
-│   ├── .env  .env.development  .env.production
-│   └── dist/                     # 构建产物（不入库）
+│   │   ├── components/           # AppShell、MessageCard、PollCard、Modal、FilePreviewModal 等
+│   │   ├── views/                # Home / Wall / Vote / Partition / MessageDetail / Admin*
+│   │   ├── services/             # api.js 接口封装、polls.js 投票数据层
+│   │   ├── composables/          # useTheme 主题切换
+│   │   └── utils/                # 文件类型、toast、录音工具
+│   ├── public/                   # 静态资源（theme-init.js、umami.js、_headers、_redirects）
+│   └── vite.config.js
 │
-├── backend/                      # ← FastAPI 后端
-│   ├── app.py                    # 应用入口（lifespan、上传接口、/health）
-│   ├── config.py  deps.py  database.py  mail.py  msg.py  tools.py
-│   ├── routes/                   # api.py / messages.py / users.py / admin.py
-│   ├── static/                   # 运行时数据（见下方「数据」一节）
-│   ├── logs/  .venv/             # 运行日志、虚拟环境（都不入库）
-│   ├── requirements.txt  .env  .env.example
+├── backend/                      # FastAPI 后端
+│   ├── app.py                    # 入口：lifespan、中间件、上传接口、静态资源、/health
+│   ├── routes/                   # api / messages / polls / admin / users 路由
+│   ├── msg.py                    # 留言存储与内存索引（SQLite）
+│   ├── tools.py                  # 上传、图片/视频处理、原子写
+│   ├── rate_limit.py             # 接口限流
+│   ├── upload_owners.py          # 上传文件归属校验
+│   ├── cookies.py                # 签名 Cookie
+│   ├── tests/                    # pytest 回归测试
+│   └── requirements.txt
 │
-├── pymongodb/                    # git 子模块（独立仓库）
-├── netlify.toml                  # 前端部署配置（必须放在根目录）
-└── README.md
+├── deploy/                       # 备份 / 健康检查 / Nginx HTTPS 示例
+├── docs/deployment.md            # 部署、运维、升级与安全加固详情
+├── .github/workflows/ci.yml      # CI：pytest + 依赖扫描 + 前端构建
+├── netlify.toml                  # Netlify 构建与 /api、/static 反向代理
+└── .gitignore                    # 屏蔽 .env、数据、上传、日志、备份包等
 ```
 
-## 功能特性
+## 环境要求
 
-- 留言发布、评论、点赞 / 点踩，支持匿名
-- 文件上传（图片、视频、文档等，分片上传 + 直传，图片自动生成缩略图）
-- 分区与标签、搜索与筛选、热门留言
-- **投票**：红（赞成）/ 蓝（反对）双段进度条，每台设备限投一次；发起投票为纯文本
-- 管理员后台：留言审核与删除、公告管理、操作日志、错误日志
-- 浅色 / 深色主题切换，移动端响应式
+| 依赖 | 版本 | 说明 |
+| --- | --- | --- |
+| Node.js | `^20.19` 或 `>=22.12` | Vite 7 的硬性要求，建议 22 LTS |
+| npm | 随 Node 提供 | 仓库统一使用 npm（含 `package-lock.json`） |
+| Python | 3.11+（线上 3.13） | FastAPI 后端与测试 |
+| FFmpeg | 可选 | 视频预览图、faststart 重封装；不装仍可上传视频 |
+| 操作系统 | Windows / Linux / macOS | 开发和部署均验证过 Linux |
 
 ## 快速开始
 
-### 环境要求
-
-| | 版本 |
-| --- | --- |
-| Node.js | **^20.19 或 ≥ 22.12**（Vite 7 的硬性要求） |
-| Python | 3.11+ |
-| FFmpeg | 可选，用于视频缩略图 |
-
-### 后端（FastAPI，端口 5412）
+### 1. 后端（端口 5412）
 
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate      Linux/Mac: source .venv/bin/activate
+# Windows: .venv\Scripts\activate
+# Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # 按需填写
-python app.py               # 或 uvicorn app:app --host 0.0.0.0 --port 5412 --reload
+cp .env.example .env          # 至少填 SECRET_KEY / ADMIN_PASSWORD
+python app.py                 # 或 uvicorn app:app --host 0.0.0.0 --port 5412 --reload
 ```
 
-启动后访问 <http://127.0.0.1:5412/health> 应返回 `{"status":"ok"}`。
+访问 <http://127.0.0.1:5412/health>，应返回 `{"status":"ok"}`。
 
-### 前端（Vue 3，开发端口 5173）
+### 2. 前端（开发端口 5173）
 
 ```bash
 cd frontend
 npm install
-npm run dev                 # http://localhost:5173
+npm run dev                   # http://localhost:5173
 ```
 
-Vite 已把 `/api`、`/static`、`/health` 代理到 `http://localhost:5412`（见 [`vite.config.js`](frontend/vite.config.js)），所以本地开发时**两个都要启动**，前端不需要配置跨域。
+Vite 已把 `/api`、`/static`、`/health` 代理到 `http://localhost:5412`（见 [`vite.config.js`](frontend/vite.config.js)），本地开发需要前后端同时启动。
 
-其他命令：`npm run build`（产物到 `frontend/dist`）、`npm run preview`（本地预览构建结果）。
+### 3. 构建 / 预览
 
-## 环境变量
+```bash
+cd frontend
+npm run build                 # 产物在 dist/
+npm run preview               # 本地预览构建结果
+```
 
-### 前端 `frontend/`
+## 配置
 
-| 文件 | 作用 |
+### 前端环境文件
+
+| 文件 | 用途 |
 | --- | --- |
-| [`.env`](frontend/.env) | 通用默认值 |
-| [`.env.development`](frontend/.env.development) | `npm run dev` 使用：`VITE_API_BASE_URL=http://localhost:5412/` |
-| [`.env.production`](frontend/.env.production) | `npm run build` 使用：`VITE_API_BASE_URL` 留空，请求走同源路径（部署时由反向代理转发） |
+| `frontend/.env.development` | 开发：`VITE_API_BASE_URL=http://localhost:5412/` |
+| `frontend/.env.production` | 生产：`VITE_API_BASE_URL` 留空，走同源反向代理 |
 
-`VITE_STATIC_URL` 控制静态资源前缀，留空时代码回退为 `/static/`。
+### 后端关键环境变量
 
-### 后端 `backend/`
+完整清单见 [`backend/.env.example`](backend/.env.example)，常用的有：
 
 | 变量 | 说明 |
 | --- | --- |
-| `DEBUG` | 是否热重载，默认 `False` |
-| `SECRET_KEY` | 会话密钥，生产环境务必更换 |
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 后台登录账号，**密码只放在 `.env` 里**（`managers.json` 已不再存密码） |
-| `HOST` / `PORT` | 监听地址与端口，默认 `0.0.0.0:5412` |
-| `SMTP_SERVER` / `SMTP_PORT` / `SENDER_EMAIL` / `EMAIL_SENDER_PASSWORD` | 邮件发送（当前配置为 126 邮箱 `smtp.126.com:465`，密码需填**客户端授权码**而非登录密码） |
-| `DB_HOST` / `DB_PASSWORD` | MongoDB，可选 |
+| `SECRET_KEY` | Cookie / 会话签名密钥，生产必须替换为随机长字符串 |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 后台登录账号；密码只放 `.env`，修改后旧会话自动失效 |
+| `HOST` / `PORT` | 后端监听地址，默认 `0.0.0.0:5412` |
+| `TRUSTED_PROXIES` | 受信任反向代理 IP，本机 Nginx 反代时填 `127.0.0.1` |
+| `ENABLE_API_DOCS` | 是否开放 `/docs`，生产保持 `False` |
+| `ENFORCE_APPROVAL` | 审核门禁，默认 `False`（发布即公开） |
+| 限流 / 清理 / 缓存 | `WALL_SUBMIT_RATE_LIMIT` 等，均有默认值，见 `.env.example` |
 
-CORS 白名单在 [`backend/config.py`](backend/config.py) 的 `ALLOWED_ORIGINS`，部署前端到新域名时需把该域名加进去（或使用反向代理避免跨域）。
+## 测试与 CI
 
-## 数据与运行时文件
+```bash
+# 后端：24 个回归测试（安全、投票、限流、上传归属、权限等）
+cd backend && python -m pytest tests -q
 
-以下文件由程序运行时读写，**不纳入版本库**（`.git/info/exclude` 已忽略）：
+# 前端：生产构建
+cd frontend && npm run build
+```
 
-| 路径 | 内容 |
-| --- | --- |
-| `backend/static/messages/messages.db` | 留言库（SQLite） |
-| `backend/static/uploads/` | 上传的原文件 |
-| `backend/static/tiny_files/` | 图片/视频缩略图（列表页加载的就是它） |
-| `backend/static/notice.json` | 当前生效的公告 |
-| `backend/admin_log.json`、`manage_message.json` | 管理员操作日志、待审核记录 |
-| `backend/polls.json` | 投票数据（标题、票数、投过票的设备标识） |
-| `backend/logs/info.log` | 运行日志 |
-| `backend/.env`、`frontend/node_modules/`、`frontend/dist/`、`backend/.venv/` | 配置与依赖产物 |
-
-> 因此用 Docker 部署时镜像里**不含留言数据**，需要挂载数据卷或单独备份 `messages.db` 与 `static/`。
-
-## 主要接口
-
-| 前缀 | 来源 | 示例 |
-| --- | --- | --- |
-| `/api` | [`routes/api.py`](backend/routes/api.py) | `GET /api/get_messages`、`POST /api/notice`、`POST /api/get_hot_messages`、`POST /api/get_tags`、`POST /api/get_partition_messages`、`POST /api/get_message_details/{id}` |
-| `/api/wall` | [`routes/messages.py`](backend/routes/messages.py) | `POST /api/wall/submit`、`POST /api/wall/comment/{id}`、`POST /api/wall/like/{id}`、`POST /api/wall/dislike/{id}` |
-| `/api/admin` | [`routes/admin.py`](backend/routes/admin.py) | `POST /api/admin/login`、`GET /api/admin/verify`、`GET /api/admin/api/messages`、`POST /api/admin/delete_message/{id}`、`GET/POST /api/admin/notice`、`GET /api/admin/log` |
-| `/user` | [`routes/users.py`](backend/routes/users.py) | `GET /user/{id}/avatar`、`POST /user/login` |
-| 其他 | [`app.py`](backend/app.py) | `GET /health`、`POST /api/chunked_upload`、`POST /api/merge_chunks`、`POST /api/direct_upload` |
-| 静态 | `app.mount("/static")` | `/static/uploads/<file>`、`/static/tiny_files/<file>` |
-| `/api/polls` | [`routes/polls.py`](backend/routes/polls.py) | `GET /api/polls?voter_id=`（列表，含本设备投票状态）、`POST /api/polls`（发起）、`POST /api/polls/{id}/vote`（投票）；数据存 `backend/polls.json`，按设备 `voter_id` 去重 |
+[CI](.github/workflows/ci.yml) 在 push / PR 时自动执行：后端 pytest、`pip-audit`、前端 `npm ci && npm run build`、`npm audit --omit=dev`。
 
 ## 部署
 
-### 前端 → Netlify
+- **前端**：Netlify 构建 `frontend/`（`npm run build`，发布 `dist/`），`/api/*`、`/static/*` 通过 [`netlify.toml`](netlify.toml) 反向代理到后端
+- **后端**：任意可常驻 Python 的 Linux 服务器，`systemd` 守护 `uvicorn app:app --host 0.0.0.0 --port 5412`
+- **详细步骤**：生产环境路径、升级、备份、健康检查、Nginx HTTPS 与运维命令见 [docs/deployment.md](docs/deployment.md)
 
-仓库根目录的 [`netlify.toml`](netlify.toml) 已配好：
+## 安全与数据
 
-- **构建**：`base = frontend`、`command = npm run build`、`publish = dist`、`NODE_VERSION = 22`
-- **反向代理**：`/api/*`、`/static/*` 转发到线上后端，浏览器只发同源请求，从而**不受后端 CORS 白名单限制**
-- **SPA 回退**：`/*  →  /index.html  200`，保证 `/vote` 等路由直接访问或刷新不 404
+- **数据不上传仓库**：留言库 `backend/data/`、上传文件 `backend/static/uploads|tiny_files|avatars/`、投票与管理记录等运行时文件均由 [`.gitignore`](.gitignore) 屏蔽
+- **认证**：后台使用 HttpOnly 签名会话 Cookie；点赞 / 点踩 / 投票设备标识同样使用服务端签名 Cookie
+- **上传**：扩展名白名单 + 服务端重命名、路径穿越校验、上传归属绑定、孤儿文件定期清理
+- **防滥用**：发帖 / 评论 / 点赞限流、单条留言评论上限、请求体大小限制
+- **前端**：CSP、COOP/CORP、Permissions-Policy；统计脚本本地化托管
+- **依赖**：Pillow 13（修复已知漏洞），CI 持续做依赖扫描
 
-> 注意 `netlify.toml` 的优先级高于 Netlify 网页端的 Build settings，改配置文件即可生效。
+## 相关链接
 
-### 生产环境现状（2026-10 上线，维护时看这一节）
-
-| 部分 | 位置 / 配置 |
-| --- | --- |
-| 前端 | Netlify 站点，自定义域名 **`https://sggzy.online`**（DNSPod 解析：`@` A → `75.2.60.5`、`www` CNAME → `tranquil-beijinho-43aae8.netlify.app`；证书由 Netlify 自动签发 Let's Encrypt）；Netlify 默认域名 `https://tranquil-beijinho-43aae8.netlify.app` 仍可访问。从本仓库 `main` 分支自动构建（配置见根目录 [`netlify.toml`](netlify.toml)：`base=frontend`、`npm run build`、`publish=dist`、`NODE_VERSION=22`） |
-| 后端 | 腾讯云服务器 `193.112.17.150`；代码 `/www/wwwroot/default/backend/backend`，虚拟环境 `/www/wwwroot/default/backend/venv` |
-| 进程 | systemd 服务 **`campuswall`**：`venv/bin/uvicorn app:app --host 0.0.0.0 --port 5412`，`User=www`、`Restart=always`，已开机自启 |
-| 端口放行 | ① 腾讯云控制台**安全组**：放行 `TCP:5412`（来源 `0.0.0.0/0`）② **宝塔面板 → 安全**：放行 `5412/TCP`（宝塔防火墙直接写 iptables 的 `IN_BT` 链，漏了这条外网就是不通） |
-| 请求链路 | 浏览器 → Netlify（`/api/*`、`/static/*` 反向代理）→ `http://193.112.17.150:5412`；因此**无需 CORS 白名单、后端也无需 HTTPS 证书** |
-| 数据 | 留言库 `backend/static/messages/messages.db`、原图 `static/uploads/`、缩略图 `static/tiny_files/` —— 都在服务器上，**不在仓库里** |
-| 日志 | `backend/logs/info.log`（业务日志）、`journalctl -u campuswall`（服务日志） |
-
-服务器上的常用命令：
-
-```bash
-systemctl status campuswall --no-pager       # 服务状态
-systemctl restart campuswall                 # 改完后端代码后重启
-journalctl -u campuswall -n 50 --no-pager    # 启动/报错日志
-ss -lntp | grep ':5412'                      # 确认是谁在监听 5412
-tail -f /www/wwwroot/default/backend/backend/logs/info.log   # 实时业务日志
-```
-
-维护注意：
-
-- **前端生产构建必须走同源**：`frontend/.env.production` 里 `VITE_API_BASE_URL` 保持留空（`api.js` 把「显式留空」视为同源，交由 Netlify 反向代理）。若在构建里写死后端地址，浏览器会绕过代理直接跨域请求而被拒。
-- **后端没有 CI**：改完 `backend/` 的代码要手动把对应文件上传到服务器，再 `systemctl restart campuswall`；只改前端则提交推送后 Netlify 会自动重建。
-- 同一个 5412 端口只能有一个进程监听：若用 `systemctl` 管理服务，就**不要**再手动前台跑 `uvicorn`，否则 systemd 会因 `address already in use` 无限重启。
-- 建议用宝塔「计划任务」每天打包备份 `backend/static/`。
-
-### 后端 → 需要能常驻 Python 的环境
-
-Netlify / Cloudflare Pages 这类静态托管**跑不了 FastAPI**，后端需要 VPS、Docker、Render、Railway 等。切换后端地址时二选一：
-
-1. 改 `netlify.toml` 中两条 `[[redirects]]` 的 `to`（推荐，仍然无跨域问题）；
-2. 在 Netlify 环境变量里设 `VITE_API_BASE_URL`（Vite 中真实环境变量优先级高于 `.env`），同时把该域名加入后端 `ALLOWED_ORIGINS`。
-
-### Docker 参考（前后端同镜像）
-
-```dockerfile
-FROM node:22-alpine AS frontend-build
-WORKDIR /app/frontend
-COPY frontend/package*.json ./
-RUN npm install
-COPY frontend/ ./
-RUN npm run build
-
-FROM python:3.11-slim
-WORKDIR /app
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/ ./
-COPY --from=frontend-build /app/frontend/dist ./static
-EXPOSE 5412
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "5412"]
-```
-
-> 该镜像只把前端产物放进了后端的 `static/`（即 `/static/index.html`）；若要通过根路径 `/` 访问前端，需再加一条返回 `index.html` 的路由，或用 Nginx 之类的反向代理。
-
-## pymongodb（可选子模块）
-
-独立的 Flask + MongoDB API 服务，与主流程解耦。需要时再拉取与启动：
-
-```bash
-git submodule update --init --recursive
-cd pymongodb
-pip install -r requirements.txt
-python run.py
-```
-
-详细说明见 <https://github.com/renzhen666666/pymongodb>。
+- [后端说明](backend/README.md) · [前端说明](frontend/README.md)
+- 部署与运维：[docs/deployment.md](docs/deployment.md)
+- 可选子模块 `pymongodb`（Flask + MongoDB，独立仓库，当前未接入主流程）：<https://github.com/renzhen666666/pymongodb>

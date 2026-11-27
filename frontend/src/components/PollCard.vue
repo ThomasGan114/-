@@ -1,243 +1,322 @@
 <template>
-  <div class="poll-card" :class="{ 'is-locked': locked }">
-    <!-- 顶部：标题 + 右上角参与人数 -->
+  <article class="poll-card ui-card" :class="{ 'is-locked': locked }">
+    <!-- 顶部：发起人占位 + 时间 + 状态 -->
     <div class="poll-head">
-      <p class="poll-title">{{ poll.title }}</p>
-      <span class="poll-participants">已有 {{ total }} 人参与</span>
+      <span class="ui-avatar poll-avatar" aria-hidden="true">
+        <i class="bi bi-bar-chart-fill"></i>
+      </span>
+      <div class="poll-meta">
+        <span class="poll-author">校园投票</span>
+        <span class="poll-time">{{ formattedTime }}</span>
+      </div>
+      <span class="ui-badge" :class="poll.ended ? '' : 'ui-badge--ok'">
+        {{ poll.ended ? '已结束' : '进行中' }}
+      </span>
     </div>
 
-    <!-- 中间：红（赞成）/ 蓝（反对）水平进度条，两段本身就是投票按钮 -->
-    <div class="poll-bar">
+    <p class="poll-title">{{ poll.title }}</p>
+
+    <!-- 选项：条内填充 + 圆点 + 百分比，数量 2–5 个 -->
+    <div class="poll-options" role="group" aria-label="投票选项">
       <button
+        v-for="option in optionList"
+        :key="option.id"
         type="button"
-        class="bar-seg bar-approve"
-        :class="{ 'is-chosen': poll.myVote === 'approve' }"
-        :style="{ width: approveWidth + '%' }"
-        :disabled="locked || pending"
-        :aria-label="`赞成 ${approvePct}%`"
-        @click="choose('approve')"
+        class="poll-option"
+        :class="{ 'is-chosen': poll.myVote === option.id, 'is-disabled': voteDisabled }"
+        :disabled="voteDisabled"
+        :aria-pressed="poll.myVote === option.id"
+        :title="option.text"
+        @click.stop="choose(option.id)"
       >
-        <span v-if="approveInner" class="seg-label">
-          <i v-if="poll.myVote === 'approve'" class="bi bi-check-lg"></i>
-          赞成 ({{ approvePct }}%)
+        <span class="option-fill" :style="{ width: option.width + '%' }" aria-hidden="true"></span>
+        <span class="option-radio" aria-hidden="true">
+          <i :class="poll.myVote === option.id ? 'bi bi-check-circle-fill' : 'bi bi-circle'"></i>
         </span>
-      </button>
-
-      <button
-        type="button"
-        class="bar-seg bar-oppose"
-        :class="{ 'is-chosen': poll.myVote === 'oppose' }"
-        :style="{ width: opposeWidth + '%' }"
-        :disabled="locked || pending"
-        :aria-label="`反对 ${opposePct}%`"
-        @click="choose('oppose')"
-      >
-        <span v-if="opposeInner" class="seg-label">
-          反对 ({{ opposePct }}%)
-          <i v-if="poll.myVote === 'oppose'" class="bi bi-check-lg"></i>
-        </span>
+        <span class="option-label">{{ option.text }}</span>
+        <span class="option-pct">{{ option.pct }}%</span>
       </button>
     </div>
 
-    <!-- 某一段太窄放不下文字时，把它的百分比放到条外侧，保证始终可读 -->
-    <div v-if="!approveInner || !opposeInner" class="bar-outside">
-      <span v-if="!approveInner" class="outside-label outside-approve">赞成 {{ approvePct }}%</span>
-      <span v-if="!opposeInner" class="outside-label outside-oppose">反对 {{ opposePct }}%</span>
-    </div>
-
-    <!-- 底部状态提示 -->
     <div class="poll-foot">
-      <span v-if="poll.ended" class="foot-ended">
-        <i class="bi bi-lock"></i> 该投票已结束
+      <span class="poll-participants">
+        <i class="bi bi-people" aria-hidden="true"></i>
+        {{ total }} 人参与
+        <template v-if="!total"> · 还没有人投票</template>
       </span>
-      <span v-else-if="poll.myVote" class="foot-mine">
-        <i class="bi bi-check-circle"></i> 你已投「{{ poll.myVote === 'approve' ? '赞成' : '反对' }}」，每台设备只能投一次
+      <span v-if="pending" class="poll-hint">提交中…</span>
+      <span v-else-if="poll.myVote" class="poll-hint poll-hint--mine">
+        <i class="bi bi-check-circle" aria-hidden="true"></i>
+        你已投「{{ myVoteText || '该选项' }}」
       </span>
-      <span v-else class="foot-hint">点击左侧红色投赞成，右侧蓝色投反对</span>
-      <span v-if="pending" class="foot-pending">提交中…</span>
+      <span v-else-if="!poll.ended" class="poll-hint">每台设备限投一次</span>
     </div>
-  </div>
+  </article>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import dayjs from 'dayjs'
+import relativeTime from 'dayjs/plugin/relativeTime'
+import 'dayjs/locale/zh-cn'
+
+dayjs.extend(relativeTime)
+dayjs.locale('zh-cn')
 
 const props = defineProps({
   poll: { type: Object, required: true },
-  pending: { type: Boolean, default: false }
+  // 当前这张卡片正在提交（父组件显示“提交中…”）
+  pending: { type: Boolean, default: false },
+  // 父组件正在提交投票时禁用按钮，避免并发点击/连点
+  disabled: { type: Boolean, default: false }
 })
 
+const formattedTime = computed(() => {
+  const raw = props.poll.createdAt
+  if (!raw) return '刚刚'
+  const parsed = dayjs(String(raw).replace(' ', 'T'))
+  if (!parsed.isValid()) return String(raw)
+  return dayjs().diff(parsed, 'month') > 2 ? parsed.format('YYYY-MM-DD') : parsed.fromNow()
+})
+
+// 只向父组件抛事件，是否调接口由父组件决定（子组件不直接请求）
 const emit = defineEmits(['vote'])
 
-const total = computed(() => (props.poll.approve || 0) + (props.poll.oppose || 0))
-const approvePct = computed(() => (total.value ? Math.round((props.poll.approve / total.value) * 100) : 0))
-const opposePct = computed(() => (total.value ? 100 - approvePct.value : 0))
+/** 兼容旧结构：万一拿到的是 approve/oppose，也按两项渲染 */
+const rawOptions = computed(() => {
+  const options = Array.isArray(props.poll.options) && props.poll.options.length >= 2
+    ? props.poll.options
+    : [
+        { id: 'approve', text: '赞成', count: props.poll.approve },
+        { id: 'oppose', text: '反对', count: props.poll.oppose }
+      ]
+  return options.map((option, index) => ({
+    id: String(option.id || `opt${index + 1}`),
+    text: String(option.text || `选项 ${index + 1}`),
+    count: Math.max(0, Number(option.count) || 0)
+  }))
+})
 
-// 还没有人投票时两段各占一半（否则 0% 宽度点不到），标签仍显示 0%
-const approveWidth = computed(() => (total.value ? approvePct.value : 50))
-const opposeWidth = computed(() => (total.value ? opposePct.value : 50))
+const totalCount = computed(() => rawOptions.value.reduce((sum, option) => sum + option.count, 0))
+const total = computed(() => {
+  const backendTotal = Number(props.poll.total)
+  return Number.isFinite(backendTotal) ? backendTotal : totalCount.value
+})
 
-// 段宽小于 18% 时条内放不下文字，改到条外显示
-const approveInner = computed(() => approveWidth.value >= 18)
-const opposeInner = computed(() => opposeWidth.value >= 18)
+const optionList = computed(() => rawOptions.value.map((option) => ({
+  ...option,
+  pct: totalCount.value > 0 ? Math.round((option.count / totalCount.value) * 100) : 0,
+  // 没票时所有进度条都是 0 宽度（视觉上不误导）
+  width: totalCount.value > 0 ? Math.round((option.count / totalCount.value) * 100) : 0
+})))
 
+const myVoteText = computed(() => {
+  const mine = optionList.value.find((option) => option.id === props.poll.myVote)
+  return mine ? mine.text : ''
+})
+
+// 已投过（myVote）或已结束，按钮禁用并高亮我投的那一项
 const locked = computed(() => !!props.poll.myVote || !!props.poll.ended)
+const voteDisabled = computed(() => locked.value || props.disabled || props.pending)
 
 const choose = (choice) => {
-  if (locked.value || props.pending) return
+  if (voteDisabled.value) return
   emit('vote', props.poll.id, choice)
 }
 </script>
 
 <style scoped>
 .poll-card {
-  background: var(--card-bg, #ffffff);
-  border: 1px solid var(--border-color, #e0e0e0);
-  border-radius: 14px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-  padding: 18px 20px 14px;
-  margin-bottom: 18px;
-  transition: box-shadow 0.3s, border-color 0.3s;
+  display: block;
+  padding: 18px 18px 14px;
+  overflow: hidden;
 }
 
 .poll-card:hover {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
+  border-color: var(--ui-line-strong);
 }
 
 /* 顶部 */
 .poll-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.poll-avatar {
+  width: 34px;
+  height: 34px;
+  color: var(--ui-brand-text);
+  background: var(--ui-brand-soft);
+  border-color: transparent;
+  font-size: 15px;
+}
+
+.poll-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.poll-author {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ui-ink);
+}
+
+.poll-time {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.poll-head .ui-badge {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .poll-title {
-  flex: 1;
-  margin: 0;
-  font-size: 1.05rem;
-  font-weight: 600;
-  line-height: 1.6;
-  color: var(--text-primary, #333);
+  margin: 0 0 12px;
+  font-size: 15.5px;
+  font-weight: 650;
+  line-height: 1.55;
+  color: var(--ui-ink);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-.poll-participants {
-  flex: none;
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 0.85rem;
-  color: var(--text-secondary, #666);
-  background: var(--hover-bg, rgba(255, 0, 115, 0.05));
-  white-space: nowrap;
-}
-
-/* 进度条（两段即按钮） */
-.poll-bar {
+/* 选项 */
+.poll-options {
   display: flex;
-  width: 100%;
-  height: 44px;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--card-secondary-bg, #f5f5f5);
+  flex-direction: column;
+  gap: 8px;
 }
 
-.bar-seg {
-  min-width: 0;
-  padding: 0 12px;
+.poll-option {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  border: none;
-  font-size: 0.92rem;
-  font-weight: 600;
-  color: #ffffff;
-  white-space: nowrap;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ui-ink-2);
+  font-size: 14px;
+  text-align: left;
   overflow: hidden;
-  cursor: pointer;
-  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1),
-              filter 0.2s,
-              opacity 0.3s,
-              box-shadow 0.3s;
+  transition: border-color var(--ui-transition), background-color var(--ui-transition),
+    color var(--ui-transition);
 }
 
-.bar-approve {
-  background: #e53935;
+.poll-option:not(:disabled):hover {
+  border-color: var(--ui-brand);
+  background: var(--ui-brand-soft);
+  color: var(--ui-ink);
 }
 
-.bar-oppose {
-  background: #1e88e5;
+.poll-option.is-chosen {
+  border-color: var(--ui-brand);
+  color: var(--ui-ink);
 }
 
-.bar-seg:disabled {
+.poll-option.is-disabled {
   cursor: default;
 }
 
-.bar-seg:not(:disabled):hover {
-  filter: brightness(1.08);
+.option-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 0;
+  background: var(--ui-brand-soft-2);
+  border-right: 1px solid var(--ui-brand-soft-2);
+  transition: width 420ms var(--ui-ease);
+  pointer-events: none;
 }
 
-.bar-seg:not(:disabled):active {
-  filter: brightness(0.95);
+.poll-option.is-chosen .option-fill {
+  border-right-color: var(--ui-brand);
 }
 
-/* 已投票 / 已结束：未选中的一侧压暗，选中的一侧加白色描边高亮 */
-.is-locked .bar-seg:not(.is-chosen) {
-  opacity: 0.78;
+.option-radio,
+.option-label,
+.option-pct {
+  position: relative;
+  z-index: 1;
 }
 
-.bar-seg.is-chosen {
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.9);
-}
-
-.seg-label {
+.option-radio {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  flex-shrink: 0;
+  font-size: 15px;
+  color: var(--ui-ink-3);
 }
 
-/* 条外侧百分比（段太窄时使用） */
-.bar-outside {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
-  font-size: 0.85rem;
-  font-weight: 600;
+.poll-option.is-chosen .option-radio {
+  color: var(--ui-brand-text);
 }
 
-.outside-approve {
-  color: #e53935;
+.option-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
-.outside-oppose {
-  color: #1e88e5;
+.option-pct {
+  flex-shrink: 0;
   margin-left: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink-2);
 }
 
-/* 底部提示 */
+.poll-option.is-chosen .option-pct {
+  color: var(--ui-brand-text);
+  font-weight: 650;
+}
+
+/* 底部 */
 .poll-foot {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  font-size: 0.82rem;
-  color: var(--text-secondary, #666);
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--ui-ink-3);
+  flex-wrap: wrap;
 }
 
-.foot-mine {
-  color: var(--primary-color, #ff0073);
+.poll-participants {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
-.foot-pending {
-  color: var(--text-secondary, #999);
+.poll-hint--mine {
+  color: var(--ui-brand-text);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .bar-seg {
-    transition: none;
+@media (max-width: 480px) {
+  .poll-card {
+    padding: 16px 14px 12px;
+  }
+
+  .poll-title {
+    font-size: 15px;
+  }
+
+  .poll-option {
+    padding: 9px 11px;
+  }
+
+  .poll-foot {
+    gap: 6px;
   }
 }
 </style>

@@ -33,7 +33,18 @@ except (AttributeError, ValueError):
     pass
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE, 'static', 'messages', 'messages.db')
+
+
+def resolve_db_path():
+    """留言库位置：新版本在 data/messages/，旧版本在 static/messages/"""
+    for relative in (('data', 'messages', 'messages.db'), ('static', 'messages', 'messages.db')):
+        candidate = os.path.join(BASE, *relative)
+        if os.path.exists(candidate):
+            return candidate
+    return os.path.join(BASE, 'data', 'messages', 'messages.db')
+
+
+DB_PATH = resolve_db_path()
 UPLOADS = os.path.join(BASE, 'static', 'uploads')
 TINY = os.path.join(BASE, 'static', 'tiny_files')
 CHUNKS = os.path.join(BASE, 'static', 'chunks')
@@ -75,7 +86,11 @@ def collect_used(db_path):
 
 
 def scan(folder, used, min_age_seconds):
-    """返回 (保留数量, [(文件名, 大小), ...])"""
+    """返回 (保留数量, [(文件名, 大小), ...])
+
+    注意：视频预览图命名为 `<视频文件名>.jpg`，它在留言里被引用的是视频原名，
+    所以必须把 `<name>.jpg` 也视为"被引用"，否则 --delete 会把所有视频预览图当孤儿删掉。
+    """
     if not os.path.isdir(folder):
         return 0, []
     kept, orphans = 0, []
@@ -85,6 +100,10 @@ def scan(folder, used, min_age_seconds):
         if not os.path.isfile(path):      # 目录一律不碰
             continue
         if name in used:
+            kept += 1
+            continue
+        # 视频预览图：<视频名>.jpg 对应 used 里的 <视频名>
+        if name.lower().endswith('.jpg') and name[:-4] in used:
             kept += 1
             continue
         try:

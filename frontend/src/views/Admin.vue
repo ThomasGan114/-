@@ -1,180 +1,139 @@
 <template>
-  <div class="admin-page">
-    <div class="container-fluid">
-      <div class="row">
-        <div class="col-md-3 col-lg-2 bg-dark text-white p-3">
-          <div class="sidebar">
-            <h4 class="mb-4">管理后台</h4>
-            <ul class="nav flex-column">
-              <li class="nav-item mb-2">
-                <router-link to="/admin" class="nav-link text-white" :class="{ active: $route.path === '/admin' }">
-                  <i class="bi bi-speedometer2 me-2"></i>仪表盘
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/wall" class="nav-link text-white" :class="{ active: $route.path === '/admin/wall' }">
-                  <i class="bi bi-chat-quote me-2"></i>留言管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/notice" class="nav-link text-white" :class="{ active: $route.path === '/admin/notice' }">
-                  <i class="bi bi-megaphone me-2"></i>公告管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/log" class="nav-link text-white" :class="{ active: $route.path === '/admin/log' }">
-                  <i class="bi bi-file-text me-2"></i>日志查看
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/error_log" class="nav-link text-white" :class="{ active: $route.path === '/admin/error_log' }">
-                  <i class="bi bi-exclamation-triangle me-2"></i>错误日志
-                </router-link>
-              </li>
-            </ul>
-            <hr class="my-4">
-            <button class="btn btn-outline-light w-100" @click="handleLogout">
-              <i class="bi bi-box-arrow-right me-2"></i>退出登录
-            </button>
-          </div>
-        </div>
-        <div class="col-md-9 col-lg-10 p-4">
-          <div class="admin-content">
-            <h2 class="mb-4">欢迎, {{ username }}</h2>
-            
-            <!-- 快捷操作 -->
-            <div class="row g-4 mb-4">
-              <div class="col-md-4">
-                <router-link to="/admin/wall" class="text-decoration-none">
-                  <div class="card quick-card">
-                    <div class="card-body text-center">
-                      <i class="bi bi-chat-quote fs-1 text-primary"></i>
-                      <h5 class="mt-2">留言管理</h5>
-                      <small class="text-muted">审核和管理留言</small>
-                    </div>
-                  </div>
-                </router-link>
-              </div>
-              <div class="col-md-4">
-                <router-link to="/admin/notice" class="text-decoration-none">
-                  <div class="card quick-card">
-                    <div class="card-body text-center">
-                      <i class="bi bi-megaphone fs-1 text-warning"></i>
-                      <h5 class="mt-2">公告管理</h5>
-                      <small class="text-muted">发布公告</small>
-                    </div>
-                  </div>
-                </router-link>
-              </div>
-              <div class="col-md-4">
-                <router-link to="/admin/log" class="text-decoration-none">
-                  <div class="card quick-card">
-                    <div class="card-body text-center">
-                      <i class="bi bi-file-text fs-1 text-info"></i>
-                      <h5 class="mt-2">日志查看</h5>
-                      <small class="text-muted">查看操作日志</small>
-                    </div>
-                  </div>
-                </router-link>
-              </div>
-            </div>
+  <div class="ui-page admin-page">
+    <UiPageHeader title="仪表盘" :subtitle="`欢迎回来，${username}。这里是深高园校园墙的管理后台。`">
+      <template #actions>
+        <button type="button" class="ui-btn ui-btn--sm" @click="refreshAll">
+          <i class="bi bi-arrow-clockwise" :class="{ 'spin': refreshing }"></i>
+          刷新
+        </button>
+      </template>
+    </UiPageHeader>
 
-            <!-- 统计数据 -->
-            <h4 class="mb-3">数据统计</h4>
-            <div class="row g-4">
-              <div class="col-md-6">
-                <div class="card stat-card">
-                  <div class="card-body">
-                    <div class="d-flex align-items-center">
-                      <div class="stat-icon bg-primary">
-                        <i class="bi bi-chat-dots"></i>
-                      </div>
-                      <div class="ms-3">
-                        <h6 class="text-muted mb-1">总留言数</h6>
-                        <h3 class="mb-0">{{ stats.totalMessages }}</h3>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-6">
-                <div class="card stat-card">
-                  <div class="card-body">
-                    <div class="d-flex align-items-center">
-                      <div class="stat-icon bg-success">
-                        <i class="bi bi-calendar-check"></i>
-                      </div>
-                      <div class="ms-3">
-                        <h6 class="text-muted mb-1">今日留言</h6>
-                        <h3 class="mb-0">{{ stats.todayMessages }}</h3>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+    <AdminNav />
 
-            <!-- 最近操作日志 -->
-            <h4 class="mt-4 mb-3">最近操作</h4>
-            <div class="card">
-              <div class="card-body">
-                <div v-if="loadingLogs" class="text-center py-4">
-                  <div class="spinner-border text-primary" role="status"></div>
-                </div>
-                <div v-else-if="recentLogs.length === 0" class="text-center text-muted py-4">
-                  暂无操作记录
-                </div>
-
-                <div v-else class="table-responsive">
-                  <table class="table table-hover mb-0 custom-log-table">
-                    <thead>
-                      <tr>
-                        <th>时间</th>
-                        <th>操作内容</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="(log, index) in recentLogs" :key="index">
-                        <td><small>{{ log.slice(0, 19) }}</small></td>
-                        <td>{{ log.slice(20) }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-              </div>
-            </div>
-          </div>
+    <!-- 数据统计 -->
+    <section class="admin-stats">
+      <div class="ui-card admin-stat">
+        <span class="admin-stat-icon admin-stat-icon--brand"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
+        <div class="admin-stat-body">
+          <span class="admin-stat-label">总留言数</span>
+          <strong class="admin-stat-value">{{ stats.totalMessages }}</strong>
         </div>
       </div>
-    </div>
+      <div class="ui-card admin-stat">
+        <span class="admin-stat-icon admin-stat-icon--ok"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+        <div class="admin-stat-body">
+          <span class="admin-stat-label">今日留言</span>
+          <strong class="admin-stat-value">{{ stats.todayMessages }}</strong>
+        </div>
+      </div>
+      <div class="ui-card admin-stat">
+        <span class="admin-stat-icon admin-stat-icon--warn"><i class="bi bi-patch-check" aria-hidden="true"></i></span>
+        <div class="admin-stat-body">
+          <span class="admin-stat-label">已审核</span>
+          <strong class="admin-stat-value">{{ stats.approvedMessages }}</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 快捷入口 -->
+    <section class="admin-section">
+      <h2 class="ui-section-title">快捷入口</h2>
+      <div class="admin-quick-grid">
+        <router-link to="/admin/wall" class="ui-card admin-quick">
+          <span class="admin-quick-icon"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span>
+          <span class="admin-quick-text">
+            <strong>留言管理</strong>
+            <small>审核、删除、清理附件</small>
+          </span>
+          <i class="bi bi-chevron-right admin-quick-arrow" aria-hidden="true"></i>
+        </router-link>
+        <router-link to="/admin/notice" class="ui-card admin-quick">
+          <span class="admin-quick-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span>
+          <span class="admin-quick-text">
+            <strong>公告管理</strong>
+            <small>发布首页公告</small>
+          </span>
+          <i class="bi bi-chevron-right admin-quick-arrow" aria-hidden="true"></i>
+        </router-link>
+        <router-link to="/admin/log" class="ui-card admin-quick">
+          <span class="admin-quick-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
+          <span class="admin-quick-text">
+            <strong>操作日志</strong>
+            <small>查看管理操作记录</small>
+          </span>
+          <i class="bi bi-chevron-right admin-quick-arrow" aria-hidden="true"></i>
+        </router-link>
+        <router-link to="/admin/error_log" class="ui-card admin-quick">
+          <span class="admin-quick-icon"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i></span>
+          <span class="admin-quick-text">
+            <strong>错误日志</strong>
+            <small>排查服务端异常</small>
+          </span>
+          <i class="bi bi-chevron-right admin-quick-arrow" aria-hidden="true"></i>
+        </router-link>
+      </div>
+    </section>
+
+    <!-- 最近操作 -->
+    <section class="admin-section">
+      <div class="admin-section-head">
+        <h2 class="ui-section-title">最近操作</h2>
+        <router-link to="/admin/log" class="admin-section-more">
+          全部日志
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </router-link>
+      </div>
+      <div class="ui-card admin-table-card">
+        <div v-if="loadingLogs" class="admin-loading">
+          <span class="ui-spinner" aria-hidden="true"></span>
+          <span>加载中…</span>
+        </div>
+        <div v-else-if="recentLogs.length === 0" class="ui-empty admin-empty">
+          <i class="bi bi-journal" aria-hidden="true"></i>
+          <p class="ui-empty-title">暂无操作记录</p>
+        </div>
+        <div v-else class="admin-table-scroll">
+          <table class="table table-hover admin-table">
+            <thead>
+              <tr>
+                <th class="admin-col-time">时间</th>
+                <th>操作内容</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(log, index) in recentLogs" :key="`${index}-${String(log).slice(0, 40)}`">
+                <td class="admin-col-time"><span class="admin-log-time">{{ String(log).slice(0, 19) }}</span></td>
+                <td>{{ String(log).slice(20) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref } from 'vue'
 import api from '../services/api'
+import UiPageHeader from '../components/UiPageHeader.vue'
+import AdminNav from '../components/AdminNav.vue'
 
-const router = useRouter()
-
-const username = ref(localStorage.getItem('admin_user') || '管理员')
-const stats = ref({
-  totalMessages: 0,
-  todayMessages: 0
-})
+const username = ref('管理员')
+const stats = ref({ totalMessages: 0, todayMessages: 0, approvedMessages: 0 })
 const recentLogs = ref([])
 const loadingLogs = ref(false)
+const refreshing = ref(false)
 
-const handleLogout = async () => {
+const loadAdminIdentity = async () => {
   try {
-    await api.adminLogout()
+    const res = await api.adminVerify()
+    if (res.data && res.data.success && res.data.username) {
+      username.value = res.data.username
+    }
   } catch (error) {
-    console.error('退出登录失败:', error)
-  } finally {
-    localStorage.removeItem('admin_user')
-    localStorage.removeItem('admin_password')
-    router.push('/admin/login')
+    console.error('获取登录身份失败:', error)
   }
 }
 
@@ -184,6 +143,7 @@ const loadStats = async () => {
     if (res.data && res.data.success) {
       stats.value.totalMessages = res.data.total_messages ?? 0
       stats.value.todayMessages = res.data.today_messages ?? 0
+      stats.value.approvedMessages = res.data.approved_messages ?? 0
     }
   } catch (error) {
     console.error('加载统计数据失败:', error)
@@ -195,7 +155,6 @@ const loadRecentLogs = async () => {
   try {
     const res = await api.adminGetAdminLog()
     if (res.data && res.data.log_content) {
-      // 只显示最近10条
       recentLogs.value = res.data.log_content.slice(-10).reverse()
     }
   } catch (error) {
@@ -205,7 +164,14 @@ const loadRecentLogs = async () => {
   }
 }
 
+const refreshAll = async () => {
+  refreshing.value = true
+  await Promise.all([loadStats(), loadRecentLogs()])
+  refreshing.value = false
+}
+
 onMounted(() => {
+  loadAdminIdentity()
   loadStats()
   loadRecentLogs()
 })
@@ -213,105 +179,248 @@ onMounted(() => {
 
 <style scoped>
 .admin-page {
-  background-color: var(--bg-color);
-  min-height: 100vh;
+  padding-top: 36px;
 }
 
-.sidebar {
-  position: sticky;
-  top: 0;
+/* 统计卡 */
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 26px;
 }
 
-.nav-link {
-  padding: 10px 15px;
-  border-radius: 5px;
-  transition: all 0.3s;
+.admin-stat {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
 }
 
-.nav-link:hover {
-  background-color: rgba(255,255,255,0.1);
+.admin-stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 13px;
+  font-size: 19px;
 }
 
-.nav-link.active {
-  background-color: #FF0073;
+.admin-stat-icon--brand {
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-text);
 }
 
-.admin-content {
-  background: var(--card-bg);
-  border-radius: 10px;
-  padding: 20px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+.admin-stat-icon--ok {
+  background: var(--ui-ok-soft);
+  color: var(--ui-ok);
 }
 
-.quick-card {
-  border: none;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-  transition: all 0.3s;
-  cursor: pointer;
+.admin-stat-icon--warn {
+  background: var(--ui-warn-soft);
+  color: var(--ui-warn);
 }
 
-.quick-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+.admin-stat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.stat-card {
-  border: none;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+.admin-stat-label {
+  font-size: 12.5px;
+  color: var(--ui-ink-3);
 }
 
-.stat-icon {
-  width: 50px;
-  height: 50px;
-  border-radius: 10px;
+.admin-stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 区块 */
+.admin-section {
+  margin-bottom: 26px;
+}
+
+.admin-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.admin-section .ui-section-title {
+  margin-bottom: 12px;
+}
+
+.admin-section-head .ui-section-title {
+  margin-bottom: 0;
+}
+
+.admin-section-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+.admin-section-more:hover {
+  color: var(--ui-brand-text);
+}
+
+/* 快捷入口 */
+.admin-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-quick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  color: var(--ui-ink);
+}
+
+.admin-quick:hover {
+  border-color: var(--ui-line-strong);
+  background: var(--ui-surface-2);
+}
+
+.admin-quick-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-text);
+  font-size: 18px;
+}
+
+.admin-quick-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.admin-quick-text strong {
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.admin-quick-text small {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.admin-quick-arrow {
+  margin-left: auto;
+  color: var(--ui-ink-3);
+  font-size: 13px;
+}
+
+/* 表格 */
+.admin-table-card {
+  overflow: hidden;
+}
+
+.admin-table-scroll {
+  overflow-x: auto;
+}
+
+.admin-table {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.admin-table th {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-ink-3);
+  border-bottom-color: var(--ui-line) !important;
+  white-space: nowrap;
+}
+
+.admin-table td {
+  color: var(--ui-ink-2);
+  vertical-align: top;
+  border-bottom-color: var(--ui-line) !important;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: none !important;
+}
+
+.admin-col-time {
+  width: 156px;
+  white-space: nowrap;
+}
+
+.admin-log-time {
+  font-family: var(--ui-mono);
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.admin-loading {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: white;
-  font-size: 1.5rem;
+  gap: 10px;
+  padding: 40px 0;
+  color: var(--ui-ink-3);
+  font-size: 13.5px;
 }
 
-.stat-icon.bg-primary {
-  background: linear-gradient(135deg, #FF4D9E 0%, #CC005C 100%);
+.admin-empty {
+  padding: 40px 20px;
 }
 
-.stat-icon.bg-success {
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+.spin {
+  animation: ui-spin 900ms linear infinite;
 }
 
-.stat-icon.bg-danger {
-  background: linear-gradient(135deg, #eb3349 0%, #f45c43 100%);
+@media (max-width: 1024px) {
+  .admin-page {
+    padding-top: 22px;
+  }
 }
 
-.custom-log-table {
-  background-color: transparent;
-  border-collapse: collapse;
+@media (max-width: 900px) {
+  .admin-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-quick-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
-.custom-log-table th {
-  background-color: var(--card-bg);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
-  padding: 12px 15px;
-  text-align: left;
-}
+@media (max-width: 480px) {
+  .admin-page {
+    padding-top: 16px;
+  }
 
-.custom-log-table td {
-  border: 1px solid var(--border-color);
-  background-color: var(--card-bg);
-  color: var(--text-color);
-  padding: 10px 15px;
-}
+  .admin-stat {
+    padding: 14px;
+  }
 
-.custom-log-table tbody tr:nth-of-type(even) {
-  background-color: var(--card-secondary-bg);
+  .admin-stat-value {
+    font-size: 21px;
+  }
 }
-
-.custom-log-table tbody tr:hover {
-  background-color: rgba(255,255,255,0.1);
-  transition: background-color 0.3s ease;
-}
-
 </style>

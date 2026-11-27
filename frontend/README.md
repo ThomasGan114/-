@@ -13,21 +13,23 @@
 ```
 frontend/
 ├── src/
-│   ├── components/   # Layout（侧边栏 / 顶栏）、MessageCard(Mini)、PollCard、Modal、
-│   │                 # UserCard(Simple/Mini)、FilePreviewModal、Footer…
-│   ├── views/        # Home、Wall、Vote、Partition、UserProfile、MessageDetail、Admin*…
+│   ├── components/   # Layout（侧边栏 / 顶栏）、MessageCard、PollCard、Modal、
+│   │                 # UserCardSimple、FilePreviewModal、AlertMessage、Skeleton…
+│   ├── views/        # Home、Wall、Vote、Partition、MessageDetail、Admin*…
 │   ├── services/     # api.js（axios 实例 + 全部接口）、polls.js（投票数据层）
-│   ├── utils/        # userPage.js 等
+│   ├── utils/        # fileTypes.js（文件类型唯一来源）、toast.js（统一提示）、audioRecorder.js
 │   ├── assets/  App.vue  main.js  style.css
-├── public/           # favicon.ico / favicon.png / static/（校徽、旧静态资源）
+├── public/           # favicon.ico / favicon.png
 ├── index.html  vite.config.js  package.json
 ├── .env  .env.development  .env.production
 └── dist/             # 构建产物（不入库）
 ```
 
-- 路由表：`src/main.js`
-- 侧边栏菜单项与页面标题：`src/components/Layout.vue` 的 `navItems`
+- 路由表：`src/main.js`（全部页面按路由懒加载）
+- 侧边栏菜单项：`src/components/Layout.vue` 的 `navItems`
 - 所有后端请求集中在 `src/services/api.js`（改接口只动这一个文件）
+- 用户提示统一用 `import { toast } from '../utils/toast'`，不要再写原生 `alert()`
+- 文件类型判断统一用 `src/utils/fileTypes.js`，与后端 `ALLOWED_EXTENSIONS` 保持一致
 
 ## 开发
 

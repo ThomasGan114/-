@@ -1,350 +1,390 @@
 <template>
-  <div class="message-card">
-    <div class="card-header">
-      <div class="message-user"> 
-        <UserCardSimple :userId="message?.publisher ? message.publisher : 0" />
-      </div>
+  <article class="message-card ui-card">
+    <!-- 头部：匿名头像 + 时间 + 更多操作 -->
+    <header class="message-head">
+      <span class="ui-avatar message-avatar" aria-hidden="true">
+        <i class="bi bi-person"></i>
+      </span>
       <div class="message-meta">
-        <span class="message-time" @click="handleClickTime($event, message.timestamp)">{{ formatTime(message.timestamp) }}</span>
+        <span class="message-author">{{ publisherInfo.nickname || '匿名同学' }}</span>
+        <button type="button" class="message-time" :title="message.timestamp" @click="handleClickTime($event, message.timestamp)">
+          {{ formatTime(message.timestamp) }}
+        </button>
       </div>
-    </div>
+      <div class="message-actions-right">
+        <button type="button" class="ui-icon-btn" aria-label="更多操作" @click="toggleMenu" ref="menuBtn">
+          <i class="bi bi-three-dots"></i>
+        </button>
+        <div v-if="showMenu" class="action-menu" ref="menu">
+          <button class="action-menu-item" @click="handleRefresh">
+            <i class="bi bi-arrow-clockwise"></i>刷新
+          </button>
+          <button class="action-menu-item" @click="handleShare">
+            <i class="bi bi-share"></i>复制链接
+          </button>
+          <router-link class="action-menu-item" :to="`/wall/message/${message.id}`" @click="closeMenu">
+            <i class="bi bi-box-arrow-up-right"></i>查看详情
+          </router-link>
+        </div>
+      </div>
+    </header>
 
-    <div class="card-body">
-      <p class="message-text">{{ message.text }}</p>
+    <!-- 正文 -->
+    <div class="message-body">
+      <p v-if="message.text" class="message-text">{{ message.text }}</p>
 
+      <!-- 附件 -->
       <div v-if="message.files && message.files.length > 0" class="message-files">
-        <div class="files-grid">
+        <div class="media-grid" :class="mediaGridClass">
           <div
             v-for="(file, index) in message.files"
-            :key="index"
-            class="file-item"
-            :class="{ 'file-audio-item': isAudio(file) }"
-            @click="openFilePreview(index, message.files)"
+            :key="`${file}-${index}`"
+            class="media-item"
+            :class="{ 'media-item--audio': isAudio(file), 'media-item--file': !isMedia(file) }"
+            @click="onMediaClick($event, index, message.files)"
           >
-            <!-- 图片缩略图 -->
-            <div v-if="isImage(file)" class="file-link file-image-wrapper">
+            <!-- 图片 -->
+            <template v-if="isImage(file)">
               <img
                 :src="getFileTinyUrl(file)"
-                :alt="file"
-                class="file-image"
+                :alt="displayFileName(file)"
+                class="media-thumb"
                 loading="lazy"
+                decoding="async"
                 @error="onFileImageError($event, file)"
               >
-            </div>
-            <!-- 视频：第一帧预览图 + 半透明播放标志（取不到预览图时自动回退到占位底色） -->
-            <div v-else-if="isVideo(file)" class="file-link file-video-wrapper">
+            </template>
+            <!-- 视频：预览图 + 半透明播放标志 -->
+            <template v-else-if="isVideo(file)">
               <img
                 :src="getVideoPosterUrl(file)"
-                :alt="file"
-                class="file-image video-poster"
+                :alt="displayFileName(file)"
+                class="media-thumb"
                 loading="lazy"
+                decoding="async"
                 @error="onVideoPosterError($event)"
               >
               <span class="video-badge" aria-hidden="true">
                 <svg class="video-badge-icon" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" /></svg>
               </span>
-            </div>
-            <!-- PDF 文件 -->
-            <div v-else-if="isPdf(file)" class="file-link file-media-wrapper">
-              <div class="file-thumbnail pdf">
-                <i class="bi bi-file-earmark-pdf-fill"></i>
-                <span class="file-type-label">PDF</span>
-              </div>
-            </div>
-            <!-- Office 文件 -->
-            <div v-else-if="isOfficeFile(file)" class="file-link file-media-wrapper">
-              <div class="file-thumbnail office">
-                <i :class="getFileIcon(file)"></i>
-                <span class="file-type-label">{{ getFileTypeLabel(file) }}</span>
-              </div>
-            </div>
-            <!-- 压缩包 -->
-            <div v-else-if="isArchiveFile(file)" class="file-link file-media-wrapper">
-              <div class="file-thumbnail archive">
-                <i class="bi bi-file-earmark-zip-fill"></i>
-                <span class="file-type-label">{{ getFileTypeLabel(file) }}</span>
-              </div>
-            </div>
-            <!-- 音频：内嵌播放器，点一下直接就能听（@click.stop 避免误开预览弹窗） -->
-            <div v-else-if="isAudio(file)" class="file-link file-audio-wrapper" @click.stop>
-              <div class="audio-card">
-                <div class="audio-icon">
-                  <i class="bi bi-music-note-beamed"></i>
-                </div>
+            </template>
+            <!-- 音频：内嵌播放器（点播放器内部不触发预览） -->
+            <template v-else-if="isAudio(file)">
+              <div class="audio-card" @click.stop>
+                <span class="audio-icon"><i class="bi bi-soundwave"></i></span>
                 <div class="audio-main">
-                  <div class="audio-name">{{ getFileName(file) }}</div>
-                  <audio
-                    :src="getFileUploadUrl(file)"
-                    controls
-                    preload="metadata"
-                    class="audio-el"
-                  ></audio>
+                  <span class="audio-name">{{ displayFileName(file) }}</span>
+                  <audio :src="getFileUploadUrl(file)" controls preload="metadata" class="audio-el"></audio>
                 </div>
               </div>
-            </div>
-            <!-- 其他文件 -->
-            <div v-else class="file-link file-media-wrapper">
-              <div class="file-thumbnail other">
-                <i :class="getFileIcon(file)"></i>
-                <span class="file-type-label">{{ getFileTypeLabel(file) }}</span>
-              </div>
-            </div>
+            </template>
+            <!-- 其它文件 -->
+            <template v-else>
+              <span class="file-icon"><i :class="getFileIcon(file)"></i></span>
+              <span class="file-info">
+                <span class="file-name">{{ displayFileName(file) }}</span>
+                <span class="file-type">{{ getFileTypeLabel(file) }}</span>
+              </span>
+            </template>
           </div>
         </div>
       </div>
 
+      <!-- 标签 -->
       <div v-if="message.tags && message.tags.length > 0" class="message-tags">
         <router-link
           v-for="tag in message.tags"
           :key="tag"
           :to="`/p/${encodeURIComponent(tag)}`"
-          class="tag-badge"
+          class="ui-tag"
         >
           #{{ tag }}
         </router-link>
       </div>
     </div>
 
-    <div class="card-footer">
+    <!-- 操作栏 -->
+    <footer class="message-foot">
       <button
-        :id="`msg-${message.id}-like-btn`"
-        class="action-btn"
-        :class="{ 'active': message.liked }"
-        @click="handleLike(message.id)"
+        type="button"
+        class="message-action"
+        :class="{ 'is-active': message.liked }"
+        :disabled="likePending"
         title="点赞"
+        @click="handleLike(message.id)"
       >
         <i class="bi" :class="message.liked ? 'bi-hand-thumbs-up-fill' : 'bi-hand-thumbs-up'"></i>
-        <span :id="`msg-${message.id}-like-count`">{{ message.likes || 0 }}</span>
+        <span>{{ message.likes || 0 }}</span>
       </button>
       <button
-        :id="`msg-${message.id}-dislike-btn`"
-        class="action-btn"
-        :class="{ 'active': message.disliked }"
-        @click="handleDislike(message.id)"
+        type="button"
+        class="message-action"
+        :class="{ 'is-active': message.disliked }"
+        :disabled="likePending"
         title="点踩"
+        @click="handleDislike(message.id)"
       >
         <i class="bi" :class="message.disliked ? 'bi-hand-thumbs-down-fill' : 'bi-hand-thumbs-down'"></i>
+        <span v-if="message.dislikes">{{ message.dislikes }}</span>
       </button>
       <button
-        class="action-btn"
-        :class="{ 'active': showCommentForm }"
-        @click="toggleCommentForm"
+        type="button"
+        class="message-action"
+        :class="{ 'is-active': showCommentForm }"
         title="评论"
+        @click="toggleCommentForm"
       >
-        <i class="bi bi-chat"></i>
+        <i class="bi" :class="showCommentForm ? 'bi-chat-fill' : 'bi-chat'"></i>
         <span>{{ message.comments ? message.comments.length : 0 }}</span>
       </button>
-      <div class="card-actions">
-        <button class="action-menu-btn" @click="toggleMenu" ref="menuBtn">
-          <i class="bi bi-three-dots"></i>
-        </button>
-        <div v-if="showMenu" class="action-menu" ref="menu">
-          <button class="menu-item" @click="handleRefresh">
-            <i class="bi bi-arrow-clockwise me-2"></i>刷新
-          </button>
-          <button class="menu-item" @click="handleShare">
-            <i class="bi bi-share me-2"></i>分享
-          </button>
-        </div>
-      </div>
-    </div>
+      <span class="message-foot-spacer"></span>
+      <button
+        type="button"
+        class="message-action"
+        title="复制链接"
+        @click="handleShare"
+      >
+        <i class="bi bi-share"></i>
+      </button>
+    </footer>
 
-    <!-- 内联评论表单 -->
-    <div v-if="showCommentForm" class="inline-comment-form">
+    <!-- 评论输入（可回复指定楼层） -->
+    <div v-if="showCommentForm" class="comment-composer">
+      <div v-if="replyTarget" class="reply-hint">
+        <span>回复 {{ replyTarget.label }}</span>
+        <button type="button" class="reply-cancel" aria-label="取消回复" @click="cancelReply">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
       <form @submit.prevent="submitInlineComment">
         <textarea
+          ref="commentInput"
           v-model="commentText"
-          class="comment-input"
-          placeholder="写下你的评论..."
+          class="ui-textarea comment-input"
+          :placeholder="replyTarget ? `回复 ${replyTarget.label}…` : '写下你的评论…'"
           rows="2"
         ></textarea>
-        <div class="comment-actions">
-          <button type="submit" class="btn-submit" :disabled="!commentText.trim()">
-            <i class="bi bi-send me-1"></i>
-            发送
+        <div class="comment-composer-actions">
+          <button
+            type="button"
+            class="ui-btn ui-btn--ghost ui-btn--sm"
+            @click="closeCommentForm"
+          >取消</button>
+          <button
+            type="submit"
+            class="ui-btn ui-btn--primary ui-btn--sm"
+            :disabled="submittingComment || !commentText.trim()"
+          >
+            <i v-if="!submittingComment" class="bi bi-send"></i>
+            <span v-else class="ui-spinner comment-spinner"></span>
+            {{ submittingComment ? '发送中' : '发送' }}
           </button>
         </div>
       </form>
     </div>
 
-    <div v-if="message.comments && message.comments.length > 0" class="message-comments">
-      <div v-for="(comment, index) in message.comments.slice(0, (showAllComment ? message.comments.length-1 : 2))" :key="index" class="comment">
-        <div class="comment-header">
-          <span class="comment-time">{{ formatTime(comment.timestamp) }}</span>
-        </div>
-        <p class="comment-text">{{ comment.text }}</p>
-        <div v-if="comment.files && comment.files.length > 0" class="comment-files">
-          <div
-            v-for="(file, fileIndex) in comment.files"
-            :key="fileIndex"
-            class="comment-file-item"
-            @click="openFilePreview(fileIndex, comment.files)"
-          >
-            <i class="bi bi-file-earmark"></i>
-            <span>{{ getFileName(file) }}</span>
+    <!-- 评论（楼层 + 楼中楼回复） -->
+    <section v-if="commentThreads.length > 0" class="message-comments" :style="commentListStyle">
+      <div v-for="thread in visibleThreads" :key="thread.comment.id || thread.floor" class="comment-thread">
+        <article class="comment">
+          <span class="ui-avatar comment-avatar" aria-hidden="true"><i class="bi bi-person"></i></span>
+          <div class="comment-main">
+            <div class="comment-header">
+              <span class="comment-author">匿名同学</span>
+              <span class="comment-floor">{{ thread.floor }}楼</span>
+              <button type="button" class="comment-time" :title="thread.comment.timestamp" @click="handleClickTime($event, thread.comment.timestamp)">
+                {{ formatTime(thread.comment.timestamp) }}
+              </button>
+            </div>
+            <p class="comment-text">{{ thread.comment.text }}</p>
+            <div v-if="thread.comment.files && thread.comment.files.length > 0" class="comment-files">
+              <button
+                v-for="(file, fileIndex) in thread.comment.files"
+                :key="`${file}-${fileIndex}`"
+                type="button"
+                class="comment-file"
+                @click="openFilePreview(fileIndex, thread.comment.files)"
+              >
+                <i :class="getFileIcon(file)"></i>
+                <span>{{ displayFileName(file) }}</span>
+              </button>
+            </div>
+            <div class="comment-actions">
+              <button type="button" class="comment-action" @click="startReply(thread.comment, thread.floor)">
+                <i class="bi bi-reply"></i>回复
+              </button>
+            </div>
           </div>
+        </article>
+
+        <!-- 楼中楼：只显示一层，回复的回复也挂到该楼层下 -->
+        <div v-if="thread.replies.length > 0" class="comment-replies">
+          <article v-for="reply in thread.replies" :key="reply.comment.id || reply.fallbackKey" class="comment comment--reply">
+            <span class="ui-avatar comment-avatar comment-avatar--sm" aria-hidden="true"><i class="bi bi-person"></i></span>
+            <div class="comment-main">
+              <div class="comment-header">
+                <span class="comment-author">匿名同学</span>
+                <span class="comment-reply-to">回复 {{ reply.replyToLabel }}</span>
+                <button type="button" class="comment-time" @click="handleClickTime($event, reply.comment.timestamp)">
+                  {{ formatTime(reply.comment.timestamp) }}
+                </button>
+              </div>
+              <p class="comment-text">{{ reply.comment.text }}</p>
+              <div v-if="reply.comment.files && reply.comment.files.length > 0" class="comment-files">
+                <button
+                  v-for="(file, fileIndex) in reply.comment.files"
+                  :key="`${file}-${fileIndex}`"
+                  type="button"
+                  class="comment-file"
+                  @click="openFilePreview(fileIndex, reply.comment.files)"
+                >
+                  <i :class="getFileIcon(file)"></i>
+                  <span>{{ displayFileName(file) }}</span>
+                </button>
+              </div>
+              <div class="comment-actions">
+                <button type="button" class="comment-action" @click="startReply(thread.comment, thread.floor)">
+                  <i class="bi bi-reply"></i>回复
+                </button>
+              </div>
+            </div>
+          </article>
         </div>
       </div>
-      <div v-if="message.comments.length > 2 && !showAllComment" class="show-more">
-        <router-link :to="`/wall/message/${message.id}`">
-          查看全部 {{ message.comments.length }} 条评论
-        </router-link>
-      </div>
-    </div>
 
-    <!-- 文件预览模态框 -->
-    <FilePreviewModal
-      ref="filePreviewModal"
-      :files="previewFiles"
-      :initial-index="previewIndex"
-    />
-  </div>
+      <router-link
+        v-if="!showAllComment && commentThreads.length > visibleThreads.length"
+        class="comments-more"
+        :to="`/wall/message/${message.id}`"
+      >
+        查看全部 {{ message.comments.length }} 条评论
+        <i class="bi bi-chevron-right"></i>
+      </router-link>
+    </section>
+
+    <!-- 文件预览弹窗 -->
+    <FilePreviewModal ref="filePreviewModal" :files="previewFiles" :initial-index="previewIndex" />
+  </article>
 </template>
 
 <script setup>
-import { ref, nextTick, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, inject, nextTick, onBeforeUnmount, ref } from 'vue'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
 
 import FilePreviewModal from './FilePreviewModal.vue'
-import UserCardSimple from './UserCardSimple.vue'
-
 import api from '../services/api'
+import { toast } from '../utils/toast'
+import {
+  fileKind,
+  isImageFile,
+  isVideoFile,
+  isAudioFile,
+  displayFileName,
+  getExtension
+} from '../utils/fileTypes'
 
 dayjs.extend(relativeTime)
 dayjs.locale('zh-cn')
 
 const props = defineProps({
-  message: {
+  message: { type: Object, required: true },
+  showAllComment: { type: Boolean, default: false },
+  commentContainerMaxHeight: { type: String, default: '' },
+  publisherInfo: {
     type: Object,
-    required: true
-  },
-  showAllComment: {
-    type: Boolean,
-    default: false
-  },
-  commentContainerMaxHeight: {
-    type: String,
-    default: '200px'
-  },
-  publisherInfo :{
-    type: Object,
-    default: {
-      "id": null,
-      "nickname": "匿名用户"
-    }
+    default: () => ({ id: null, nickname: '匿名同学' })
   }
 })
-
-//console.log(props.message)
 
 const emit = defineEmits(['refresh'])
 const Alert = inject('Alert')
 
-const router = useRouter()
-
 const showMenu = ref(false)
 const showCommentForm = ref(false)
 const commentText = ref('')
+const submittingComment = ref(false)
+const likePending = ref(false)
+const replyTarget = ref(null)
 const menuBtn = ref(null)
 const menu = ref(null)
+const commentInput = ref(null)
 const filePreviewModal = ref(null)
 const previewFiles = ref([])
 const previewIndex = ref(0)
 
 const staticUrl = import.meta.env.VITE_STATIC_URL || '/static/'
 
+const commentsList = computed(() => (Array.isArray(props.message.comments) ? props.message.comments : []))
 
-
-const handleLike = async (messageId) => {
-
-  try {
-    const response = await api.likeMessage(messageId)
-
-    if (response.data.success) {
-      if(response.data.action === 'like') {
-        props.message.liked = true
-        props.message.likes = response.data.likes
-
-      } else {
-        props.message.liked = false
-        props.message.likes = response.data.likes
-
-      }
+/** 把扁平评论整理成「楼层 + 楼中楼」两层结构 */
+const commentThreads = computed(() => {
+  const list = commentsList.value
+  const idToInfo = new Map()
+  list.forEach((comment, index) => {
+    if (comment && comment.id) idToInfo.set(comment.id, { floor: index + 1, comment })
+  })
+  // 除第一层外，其余按 refer_id 归到父楼层；找不到父层的按新楼层处理
+  const roots = []
+  const children = new Map()
+  list.forEach((comment, index) => {
+    if (!comment) return
+    const parentId = comment.refer_id
+    const parent = parentId ? idToInfo.get(parentId) : null
+    if (parent && parent.comment !== comment) {
+      if (!children.has(parentId)) children.set(parentId, [])
+      children.get(parentId).push({ comment, replyToLabel: `${parent.floor}楼` })
     } else {
-      Alert.showCenterAlert('点赞失败: ' + (response.data.error || '未知错误'), 'error', "错误")
-      console.log('点赞失败', response)
+      roots.push({ comment, floor: index + 1, replies: [] })
     }
-  } catch (error) {
-    Alert.showCenterAlert('点赞失败: ' + (error.response?.data?.error || '未知错误'), 'error', "错误")
-    console.error('点赞失败:', error)
-  }
-}
-
-const handleDislike = async (messageId) => {
-  try {
-    const response = await api.dislikeMessage(messageId)
-    if (response.data.success) {
-      if(response.data.action === 'dislike') {
-        props.message.disliked = true
-        props.message.dislikes = response.data.dislikes
-      } else {
-        props.message.disliked = false
-        props.message.dislikes = response.data.dislikes
-      }
+  })
+  roots.forEach((thread) => {
+    if (thread.comment.id && children.has(thread.comment.id)) {
+      thread.replies = children.get(thread.comment.id)
+        .map((item, replyIndex) => ({ ...item, fallbackKey: `${thread.floor}-${replyIndex}` }))
     }
-  } catch (error) {
-    Alert.showCenterAlert('点踩失败: ' + (error.response?.data?.error || '未知错误'), 'error', "错误")
-    console.error('点踩失败:', error)
-  }
-}
+  })
+  return roots
+})
 
-const handleComment = async (messageId, commentData) => {
-  try {
-    const response = await api.commentMessage(messageId, commentData)
-    if (response.data.success) {
-      props.message.comments.push(response.data.comment)
-    } else {
-      Alert.showCenterAlert('评论失败: ' + (response.data.error || '未知错误'), 'error', "错误")
-    }
-  } catch (error) {
-    console.error('评论失败:', error)
-    throw error
-  }
-}
+const visibleThreads = computed(() =>
+  props.showAllComment ? commentThreads.value : commentThreads.value.slice(0, 2)
+)
 
+const commentListStyle = computed(() => {
+  if (props.showAllComment || !props.commentContainerMaxHeight) return {}
+  return { maxHeight: props.commentContainerMaxHeight, overflowY: 'auto' }
+})
+
+const mediaFiles = computed(() => (Array.isArray(props.message.files) ? props.message.files : []))
+
+const mediaGridClass = computed(() => {
+  const count = mediaFiles.value.length
+  if (count === 1) return 'media-grid--single'
+  if (count === 2) return 'media-grid--two'
+  return 'media-grid--many'
+})
 
 const formatTime = (time) => {
-  return dayjs().diff(dayjs(time), 'month')>2 ? time : dayjs(time).fromNow()
+  if (!time) return ''
+  return dayjs().diff(dayjs(time), 'month') > 2 ? time : dayjs(time).fromNow()
 }
 
 const handleClickTime = (event, time) => {
-  event.target.textContent = event.target.textContent == time ? formatTime(time) : time
-}
-const getFileTinyUrl = (file) => {
-  return staticUrl + 'tiny_files/' + file
+  if (!event?.target || !time) return
+  event.target.textContent = event.target.textContent === time ? formatTime(time) : time
 }
 
-const getFileUploadUrl = (file) => {
-  return staticUrl + 'uploads/' + file
-}
+const getFileTinyUrl = (file) => `${staticUrl}tiny_files/${file}`
+const getFileUploadUrl = (file) => `${staticUrl}uploads/${file}`
+const getVideoPosterUrl = (file) => `${staticUrl}tiny_files/${file}.jpg`
 
-// 视频预览图：后端用 ffmpeg 抽第一帧，命名规则 <视频文件名>.jpg，存在 tiny_files 下
-const getVideoPosterUrl = (file) => {
-  return staticUrl + 'tiny_files/' + file + '.jpg'
-}
-
-// 预览图缺失（未装 ffmpeg / 抽取失败）时隐藏图片，露出底下的深色占位
 const onVideoPosterError = (event) => {
   const img = event && event.target
-  if (img) {
-    img.style.display = 'none'
-  }
+  if (img) img.style.display = 'none'
 }
 
-// 缩略图不存在时回退到原图，避免整张图裂开
 const onFileImageError = (event, file) => {
   const img = event.target
   if (!img || img.dataset.fallback) return
@@ -352,538 +392,437 @@ const onFileImageError = (event, file) => {
   img.src = getFileUploadUrl(file)
 }
 
-const isImage = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)
-}
-
-const isVideo = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ['mp4', 'webm', 'mov', 'avi', 'mkv', 'flv'].includes(ext)
-}
-
-const isAudio = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'oga', 'opus', 'wma', 'amr'].includes(ext)
-}
-
-const isPdf = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ext === 'pdf'
-}
-
-const isOfficeFile = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(ext)
-}
-
-const isArchiveFile = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  return ['zip', 'rar', '7z', 'tar', 'gz'].includes(ext)
-}
+const isImage = (file) => isImageFile(file)
+const isVideo = (file) => isVideoFile(file)
+const isAudio = (file) => isAudioFile(file)
+const isMedia = (file) => ['image', 'video', 'audio'].includes(fileKind(file))
+const isPdf = (file) => getExtension(file) === 'pdf'
+const isOfficeFile = (file) => ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(getExtension(file))
+const isArchiveFile = (file) => ['zip', 'rar', '7z', 'tar', 'gz'].includes(getExtension(file))
 
 const getFileIcon = (file) => {
-  const ext = file.split('.').pop().toLowerCase()
-  
+  const kind = fileKind(file)
+  if (kind === 'image') return 'bi bi-file-earmark-image'
+  if (kind === 'video') return 'bi bi-file-earmark-play'
+  if (kind === 'audio') return 'bi bi-file-earmark-music'
   const iconMap = {
-    // 图片
-    'jpg': 'bi bi-file-earmark-image',
-    'jpeg': 'bi bi-file-earmark-image',
-    'png': 'bi bi-file-earmark-image',
-    'gif': 'bi bi-file-earmark-image',
-    'webp': 'bi bi-file-earmark-image',
-    // 视频
-    'mp4': 'bi bi-file-earmark-play',
-    'webm': 'bi bi-file-earmark-play',
-    'mov': 'bi bi-file-earmark-play',
-    'avi': 'bi bi-file-earmark-play',
-    // 文档
-    'pdf': 'bi bi-file-earmark-pdf',
-    'doc': 'bi bi-file-earmark-word',
-    'docx': 'bi bi-file-earmark-word',
-    'xls': 'bi bi-file-earmark-excel',
-    'xlsx': 'bi bi-file-earmark-excel',
-    'ppt': 'bi bi-file-earmark-ppt',
-    'pptx': 'bi bi-file-earmark-ppt',
-    // 压缩包
-    'zip': 'bi bi-file-earmark-zip',
-    'rar': 'bi bi-file-earmark-zip',
-    '7z': 'bi bi-file-earmark-zip',
-    // 代码
-    'js': 'bi bi-file-earmark-code',
-    'py': 'bi bi-file-earmark-code',
-    'java': 'bi bi-file-earmark-code',
-    'html': 'bi bi-file-earmark-code',
-    'css': 'bi bi-file-earmark-code',
-    // 音频
-    'mp3': 'bi bi-file-earmark-music',
-    'wav': 'bi bi-file-earmark-music',
-    'flac': 'bi bi-file-earmark-music'
+    pdf: 'bi bi-file-earmark-pdf',
+    doc: 'bi bi-file-earmark-word',
+    docx: 'bi bi-file-earmark-word',
+    xls: 'bi bi-file-earmark-excel',
+    xlsx: 'bi bi-file-earmark-excel',
+    ppt: 'bi bi-file-earmark-ppt',
+    pptx: 'bi bi-file-earmark-ppt',
+    zip: 'bi bi-file-earmark-zip',
+    rar: 'bi bi-file-earmark-zip',
+    '7z': 'bi bi-file-earmark-zip'
   }
-  
-  return iconMap[ext] || 'bi bi-file-earmark'
+  return iconMap[getExtension(file)] || 'bi bi-file-earmark'
 }
 
 const getFileTypeLabel = (file) => {
-  const ext = file.split('.').pop().toUpperCase()
-  
+  const ext = getExtension(file).toUpperCase()
   const typeMap = {
-    'JPG': '图片',
-    'JPEG': '图片',
-    'PNG': '图片',
-    'GIF': 'GIF',
-    'WEBP': '图片',
-    'MP4': '视频',
-    'WEBM': '视频',
-    'MOV': '视频',
-    'AVI': '视频',
-    'PDF': 'PDF',
-    'DOC': 'Word',
-    'DOCX': 'Word',
-    'XLS': 'Excel',
-    'XLSX': 'Excel',
-    'PPT': 'PPT',
-    'PPTX': 'PPT',
-    'ZIP': '压缩包',
-    'RAR': '压缩包',
-    '7Z': '压缩包'
+    JPG: '图片', JPEG: '图片', PNG: '图片', GIF: 'GIF', WEBP: '图片', BMP: '图片', AVIF: '图片',
+    MP4: '视频', WEBM: '视频', MOV: '视频', AVI: '视频', MKV: '视频', FLV: '视频', M4V: '视频',
+    MP3: '音频', WAV: '音频', M4A: '音频', AAC: '音频', FLAC: '音频', OGG: '音频',
+    PDF: 'PDF', DOC: 'Word', DOCX: 'Word', XLS: 'Excel', XLSX: 'Excel',
+    PPT: 'PPT', PPTX: 'PPT', ZIP: '压缩包', RAR: '压缩包', '7Z': '压缩包', TXT: '文本', APK: '安装包'
   }
-  
-  return typeMap[ext] || ext
+  return typeMap[ext] || ext || '文件'
 }
 
-const getFileName = (file) => {
-  return file.split('_').pop()
+const onMediaClick = (event, index, files) => {
+  if (event?.target?.closest('audio')) return
+  openFilePreview(index, files)
 }
 
-const toggleMenu = () => {
-  showMenu.value = !showMenu.value
+const handleLike = async (messageId) => {
+  if (likePending.value) return
+  likePending.value = true
+  try {
+    const data = (await api.likeMessage(messageId)).data || {}
+    if (data.success) {
+      props.message.liked = data.action === 'like'
+      if (typeof data.likes === 'number') props.message.likes = data.likes
+    } else {
+      toast.error(data.error || '操作失败')
+    }
+  } catch (error) {
+    toast.error('点赞失败: ' + (error?.message || '未知错误'))
+  } finally {
+    likePending.value = false
+  }
+}
+
+const handleDislike = async (messageId) => {
+  if (likePending.value) return
+  likePending.value = true
+  try {
+    const data = (await api.dislikeMessage(messageId)).data || {}
+    if (data.success) {
+      props.message.disliked = data.action === 'dislike'
+      if (typeof data.dislikes === 'number') props.message.dislikes = data.dislikes
+    } else {
+      toast.error(data.error || '操作失败')
+    }
+  } catch (error) {
+    toast.error('点踩失败: ' + (error?.message || '未知错误'))
+  } finally {
+    likePending.value = false
+  }
+}
+
+const handleComment = async (messageId, commentData) => {
+  const data = (await api.commentMessage(messageId, commentData)).data || {}
+  if (!data.success) throw new Error(data.error || '评论失败')
+  if (!Array.isArray(props.message.comments)) props.message.comments = []
+  props.message.comments.push(data.comment)
+  return data.comment
+}
+
+// 菜单：只在打开时注册 document 监听，关闭/卸载时移除
+let menuOutsideListenerAttached = false
+
+const closeMenuOnOutsideClick = (event) => {
+  if (menuBtn.value && menuBtn.value.contains(event.target)) return
+  if (menu.value && menu.value.contains(event.target)) return
+  closeMenu()
+}
+
+const openMenu = () => {
+  showMenu.value = true
+  if (!menuOutsideListenerAttached) {
+    document.addEventListener('click', closeMenuOnOutsideClick)
+    menuOutsideListenerAttached = true
+  }
 }
 
 const closeMenu = () => {
   showMenu.value = false
+  if (menuOutsideListenerAttached) {
+    document.removeEventListener('click', closeMenuOnOutsideClick)
+    menuOutsideListenerAttached = false
+  }
 }
+
+const toggleMenu = () => (showMenu.value ? closeMenu() : openMenu())
+
+onBeforeUnmount(closeMenu)
 
 const handleRefresh = () => {
   closeMenu()
   emit('refresh', props.message.id)
 }
 
-
-
 const handleShare = () => {
   closeMenu()
   const url = window.location.origin + `/wall/message/${props.message.id}`
-  navigator.clipboard.writeText(url).then(() => {
-    Alert.showCenterAlert('链接已复制到剪贴板', 'success', "成功")
-  }).catch(() => {
-    Alert.showCenterAlert('复制失败，请手动复制链接', 'error', "错误")
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url)
+      .then(() => Alert?.showCenterAlert?.('链接已复制到剪贴板', 'success', '成功'))
+      .catch(() => Alert?.showCenterAlert?.('复制失败，请手动复制链接', 'error', '错误'))
+  } else {
+    Alert?.showCenterAlert?.(url, 'info', '请手动复制链接')
+  }
+}
+
+const focusCommentInput = () => {
+  nextTick(() => {
+    commentInput.value?.focus?.()
   })
 }
 
 const toggleCommentForm = () => {
-  showCommentForm.value = !showCommentForm.value
   if (showCommentForm.value) {
-    nextTick(() => {
-      const input = document.querySelector('.comment-input')
-      if (input) input.focus()
-    })
+    closeCommentForm()
+    return
   }
+  showCommentForm.value = true
+  focusCommentInput()
+}
+
+const closeCommentForm = () => {
+  showCommentForm.value = false
+  replyTarget.value = null
+  commentText.value = ''
+}
+
+const startReply = (comment, floor) => {
+  replyTarget.value = { id: comment.id, label: `${floor}楼` }
+  showCommentForm.value = true
+  focusCommentInput()
+}
+
+const cancelReply = () => {
+  replyTarget.value = null
 }
 
 const submitInlineComment = async () => {
-  if (!commentText.value.trim()) return
+  if (submittingComment.value) return
+  const text = commentText.value.trim()
+  if (!text) return
 
+  submittingComment.value = true
   try {
-    handleComment(props.message.id, {
-      text: commentText.value,
-      files: []
-    })
+    const payload = { text, files: [] }
+    if (replyTarget.value?.id) {
+      payload.refer = `回复 ${replyTarget.value.label}`
+      payload.refer_id = replyTarget.value.id
+    }
+    await handleComment(props.message.id, payload)
     commentText.value = ''
+    replyTarget.value = null
     showCommentForm.value = false
   } catch (error) {
-    console.error('评论失败:', error)
-    Alert.showCenterAlert('评论失败: ' + (error.response?.data?.error || '未知错误'), 'error', "错误")
+    toast.error('评论失败: ' + (error?.message || '未知错误'))
+  } finally {
+    submittingComment.value = false
   }
 }
 
 const openFilePreview = (index, files = null) => {
   previewFiles.value = files || props.message.files || []
   previewIndex.value = index
-  if (filePreviewModal.value) {
-    filePreviewModal.value.open()
-  }
+  filePreviewModal.value?.open?.()
 }
-
-// 点击外部关闭菜单
-nextTick(() => {
-  document.addEventListener('click', (e) => {
-    if (showMenu.value && menuBtn.value && menu.value) {
-      if (!menuBtn.value.contains(e.target) && !menu.value.contains(e.target)) {
-        closeMenu()
-      }
-    }
-  })
-})
 </script>
 
 <style scoped>
-:root {
-  --primary-color: #FF0073;
-  --primary-light: rgba(255, 0, 115, 0.1);
-  --primary-dark: #CC005C;
-}
-
 .message-card {
-  background: var(--card-bg, white);
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-  transition: all 0.3s;
+  display: block;
+  overflow: visible;
 }
 
-.message-card:hover {
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
-}
-
-.card-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color, #e0e0e0);
+/* ============================ 头部 ============================ */
+.message-head {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 16px 18px 0;
+}
+
+.message-avatar {
+  width: 36px;
+  height: 36px;
+  color: var(--ui-ink-3);
+  background: var(--ui-surface-2);
 }
 
 .message-meta {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  line-height: 1.35;
+  min-width: 0;
 }
 
-.message-id {
-  font-weight: 600;
-  color: var(--primary-color);
-  font-size: 0.95rem;
+.message-author {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ui-ink);
 }
 
-.message-time {
-  color: var(--text-secondary, #999);
-  font-size: 0.875rem;
-}
-
-.card-actions {
-  position: relative;
-}
-
-.action-menu-btn {
-  background: none;
+.message-time,
+.comment-time {
+  padding: 0;
   border: none;
-  color: var(--text-secondary, #666);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 6px;
-  transition: all 0.3s;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 12px;
+  text-align: left;
+  transition: color var(--ui-transition);
 }
 
-.action-menu-btn:hover {
-  background: var(--hover-bg, rgba(255, 0, 115, 0.05));
-  color: var(--primary-color);
+.message-time:hover,
+.comment-time:hover {
+  color: var(--ui-ink-2);
+}
+
+.message-actions-right {
+  position: relative;
+  margin-left: auto;
 }
 
 .action-menu {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 6px);
   right: 0;
-  margin-top: 8px;
-  background: var(--card-bg, white);
-  border: 1px solid var(--border-color, #e0e0e0);
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  min-width: 120px;
-  z-index: 1000;
-  overflow: hidden;
+  z-index: 30;
+  min-width: 148px;
+  padding: 6px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-md);
+  animation: menu-in 120ms var(--ui-ease);
 }
 
-.menu-item {
-  width: 100%;
-  padding: 10px 16px;
-  background: none;
-  border: none;
-  color: var(--text-primary, #333);
-  cursor: pointer;
-  text-align: left;
-  font-size: 0.9rem;
-  transition: background 0.3s;
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.action-menu-item {
   display: flex;
   align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-ink);
+  font-size: 13.5px;
+  text-align: left;
 }
 
-.menu-item:hover {
-  background: var(--hover-bg, rgba(255, 0, 115, 0.05));
+.action-menu-item i {
+  color: var(--ui-ink-2);
+  font-size: 15px;
 }
 
-.card-body {
-  padding: 20px;
+.action-menu-item:hover {
+  background: var(--ui-surface-2);
+}
+
+/* ============================ 正文 ============================ */
+.message-body {
+  padding: 12px 18px 0;
 }
 
 .message-text {
   margin: 0;
-  line-height: 1.7;
-  color: var(--text-primary, #333);
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--ui-ink);
   white-space: pre-wrap;
-  word-wrap: break-word;
-  font-size: 1rem;
+  overflow-wrap: anywhere;
 }
 
 .message-files {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
-.files-grid {
+/* 媒体网格 */
+.media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 12px;
-}
-
-.file-item {
-  position: relative;
+  gap: 6px;
+  border-radius: 12px;
   overflow: hidden;
-  border-radius: 8px;
-  aspect-ratio: 1;
-  cursor: pointer;
-  transition: transform 0.3s, box-shadow 0.3s;
-  
-  max-width: 100px;
 }
 
-.file-item:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.15);
+.media-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 420px;
 }
 
-.file-link {
+.media-grid--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 460px;
+}
+
+.media-grid--many {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 560px;
+}
+
+.media-item {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ui-surface-2);
+  cursor: zoom-in;
+}
+
+.media-grid--single .media-item {
+  aspect-ratio: auto;
+  max-height: 400px;
+}
+
+.media-grid--single .media-thumb {
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: 400px;
+  object-fit: contain;
+  background: var(--ui-surface-2);
+}
+
+.media-thumb {
   display: block;
-}
-
-.file-image-wrapper {
-  overflow: hidden;
-}
-
-.file-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s;
+  transition: transform 260ms var(--ui-ease);
 }
 
-.file-item:hover .file-image {
-  transform: scale(1.05);
-}
-
-/* ==================== 视频：第一帧预览图 + 半透明播放标志 ==================== */
-.file-video-wrapper {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  /* 预览图取不到时的兜底底色（与原来的视频占位一致） */
-  background: linear-gradient(135deg, #2a2f3d 0%, #14171f 100%);
-}
-
-.video-poster {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.media-item:hover .media-thumb {
+  transform: scale(1.02);
 }
 
 .video-badge {
   position: absolute;
   top: 50%;
   left: 50%;
-  /* 按磁贴比例自适应：手机上磁贴只有 50px，固定 38px 会显得巨大 */
-  width: 38%;
-  height: 38%;
-  min-width: 16px;
-  min-height: 16px;
-  max-width: 44px;
-  max-height: 44px;
   transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.32);
-  border: 2px solid rgba(255, 255, 255, 0.9);
-  box-sizing: border-box;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.4);
   pointer-events: none;
-  transition: background 0.2s, transform 0.2s;
 }
 
 .video-badge-icon {
-  width: 46%;
-  height: 46%;
+  width: 18px;
+  height: 18px;
   fill: #fff;
-  margin-left: 6%; /* 光学居中：三角的视觉重心偏左 */
+  margin-left: 2px;
 }
 
-.file-item:hover .video-badge {
-  background: rgba(0, 0, 0, 0.48);
-  transform: translate(-50%, -50%) scale(1.08);
+.media-grid--many .video-badge {
+  width: 30px;
+  height: 30px;
 }
 
-@media (max-width: 640px) {
-  .video-badge {
-    border-width: 1.5px;
-  }
+.media-grid--many .video-badge-icon {
+  width: 14px;
+  height: 14px;
 }
 
-.file-media-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.file-thumbnail {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-color, #f5f5f5);
-  color: var(--text-secondary, #666);
-  border-radius: 8px;
-  transition: all 0.3s;
-  position: relative;
-}
-
-.file-thumbnail::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(135deg, rgba(255, 0, 115, 0.1) 0%, rgba(255, 0, 115, 0.05) 100%);
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-
-.file-item:hover .file-thumbnail::before {
-  opacity: 1;
-}
-
-.file-thumbnail i {
-  font-size: 2.5rem;
-  margin-bottom: 8px;
-  z-index: 1;
-  transition: transform 0.3s;
-}
-
-.file-item:hover .file-thumbnail i {
-  transform: scale(1.1);
-}
-
-.file-type-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-secondary, #666);
-  text-align: center;
-  z-index: 1;
-}
-
-/* 视频缩略图 */
-.file-thumbnail {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  color: #e94560;
-}
-
-.file-thumbnail i.bi-play-circle-fill {
-  font-size: 3rem;
-}
-
-.file-thumbnail.video {
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-  color: #e94560;
-}
-
-/* PDF 缩略图 */
-.file-thumbnail.pdf {
-  background: linear-gradient(135deg, #f44336 0%, #d32f2f 100%);
-  color: white;
-}
-
-.file-thumbnail.pdf i {
-  font-size: 2.5rem;
-}
-
-/* Office 文件缩略图 */
-.file-thumbnail.office {
-  background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%);
-  color: white;
-}
-
-.file-thumbnail.office i {
-  font-size: 2.5rem;
-}
-
-/* 压缩包缩略图 */
-.file-thumbnail.archive {
-  background: linear-gradient(135deg, #FF9800 0%, #F57C00 100%);
-  color: white;
-}
-
-.file-thumbnail.archive i {
-  font-size: 2.5rem;
-}
-
-/* 其他文件缩略图 */
-.file-thumbnail.other {
-  background: linear-gradient(135deg, #9E9E9E 0%, #757575 100%);
-  color: white;
-}
-
-.file-thumbnail.other i {
-  font-size: 2.5rem;
-}
-
-/* ==================== 音频播放器（占满整行） ==================== */
-.file-audio-item {
+/* 音频 */
+.media-item--audio {
+  aspect-ratio: auto;
   grid-column: 1 / -1;
   cursor: default;
-}
-
-.file-audio-wrapper {
-  width: 100%;
+  padding: 12px 14px;
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line);
 }
 
 .audio-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: var(--primary-light, rgba(255, 0, 115, 0.08));
-  border: 1px solid rgba(255, 0, 115, 0.18);
+  gap: 10px;
 }
 
 .audio-icon {
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 1.1rem;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-text);
+  font-size: 18px;
 }
 
 .audio-main {
@@ -892,256 +831,368 @@ nextTick(() => {
 }
 
 .audio-name {
-  font-size: 0.85rem;
-  color: var(--text-color, #333);
-  margin-bottom: 4px;
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  margin-bottom: 4px;
 }
 
 .audio-el {
   width: 100%;
   height: 34px;
-  display: block;
+  filter: saturate(0.9);
 }
 
-.message-tags {
-  margin-top: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.tag-badge {
-  display: inline-block;
-  padding: 4px 12px;
-  background: var(--primary-light);
-  color: var(--primary-color);
-  border-radius: 15px;
-  font-size: 0.875rem;
-  text-decoration: none;
-  transition: all 0.3s;
-  font-weight: 500;
-}
-
-.tag-badge:hover {
-  background: var(--primary-color);
-  color: white;
-}
-
-.card-footer {
-  padding: 12px 20px;
-  border-top: 1px solid var(--border-color, #e0e0e0);
-  display: flex;
-  gap: 16px;
-}
-
-.action-btn {
+/* 文件 */
+.media-item--file {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  background: none;
-  border: none;
-  color: var(--text-secondary, #666);
+  gap: 10px;
+  aspect-ratio: auto;
+  grid-column: span 2;
+  padding: 12px 14px;
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line);
   cursor: pointer;
-  border-radius: 8px;
-  font-size: 0.9rem;
-  transition: all 0.3s;
 }
 
-.action-btn:hover {
-  background: var(--primary-light);
-  color: var(--primary-color);
+.media-grid--single .media-item--file,
+.media-grid--two .media-item--file {
+  grid-column: 1 / -1;
 }
 
-.action-btn.active {
-  background: var(--primary-color);
-  color: white;
+.file-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--ui-surface-3);
+  color: var(--ui-ink-2);
+  font-size: 18px;
 }
 
-.action-btn.active i {
-  color: white;
+.file-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.4;
 }
 
-/* 内联评论表单 */
-.inline-comment-form {
-  padding: 16px 20px;
-  background: var(--bg-color, #f5f5f5);
-  border-top: 1px solid var(--border-color, #e0e0e0);
+.file-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-type {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+/* 标签 */
+.message-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ============================ 操作栏 ============================ */
+.message-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.message-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--ui-transition), color var(--ui-transition);
+}
+
+.message-action i {
+  font-size: 16px;
+}
+
+.message-action:hover {
+  background: var(--ui-surface-2);
+  color: var(--ui-ink);
+}
+
+.message-action.is-active {
+  color: var(--ui-brand-text);
+}
+
+.message-foot-spacer {
+  flex: 1;
+}
+
+/* ============================ 评论 ============================ */
+.comment-composer {
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-surface-2);
+}
+
+.reply-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: var(--ui-brand-text);
+}
+
+.reply-cancel {
+  border: none;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 12px;
+  padding: 2px;
 }
 
 .comment-input {
-  width: 100%;
-  padding: 12px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 8px;
-  font-size: 0.95rem;
-  resize: none;
-  margin-bottom: 12px;
-  transition: border-color 0.3s;
-  background: var(--card-bg, white);
+  min-height: 64px;
+  background: var(--ui-surface);
 }
 
-.comment-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-.comment-actions {
+.comment-composer-actions {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }
 
-.btn-submit {
-  padding: 8px 20px;
-  background: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 0.9rem;
-  font-weight: 500;
-  transition: all 0.3s;
-}
-
-.btn-submit:hover {
-  background: var(--primary-dark);
-}
-
-.btn-submit:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.comment-spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
 }
 
 .message-comments {
-  padding: 16px 20px;
-  background: transparent;
-  border-top: 1px solid var(--border-color);
-  max-height: v-bind(commentContainerMaxHeight);
-  overflow-y: scroll;
+  border-top: 1px solid var(--ui-line);
+  padding: 4px 0 6px;
+}
 
+.comment-thread {
+  padding: 10px 18px;
+}
+
+.comment-thread + .comment-thread {
+  border-top: 1px solid var(--ui-line);
 }
 
 .comment {
-  padding: 12px;
-  background: var(--card-secondary-bg);
-  border-radius: 8px;
-  margin-bottom: 12px;
-  border: 1px solid var(--border-color);
+  display: flex;
+  gap: 9px;
 }
 
-.comment:last-child {
-  margin-bottom: 0;
+.comment-avatar {
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  color: var(--ui-ink-3);
+  background: var(--ui-surface-2);
+  border-color: transparent;
+  font-size: 12px;
+}
+
+.comment-avatar--sm {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+.comment-main {
+  flex: 1;
+  min-width: 0;
 }
 
 .comment-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 8px;
+  flex-wrap: wrap;
+  line-height: 1.4;
 }
 
-.comment-id {
-  font-size: 0.75rem;
+.comment-author {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ui-ink);
+}
+
+.comment-floor {
+  padding: 0 6px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  background: var(--ui-surface-2);
+  color: var(--ui-ink-3);
+  font-size: 11px;
   font-weight: 600;
-  color: var(--primary-color);
 }
 
-.comment-time {
-  font-size: 0.75rem;
-  color: var(--text-secondary, #999);
+.comment-reply-to {
+  font-size: 12px;
+  color: var(--ui-ink-3);
 }
 
 .comment-text {
-  margin: 0;
-  line-height: 1.5;
-  font-size: 0.9rem;
-  color: var(--text-primary, #333);
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--ui-ink);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .comment-files {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   margin-top: 8px;
 }
 
-.comment-file-item {
+.comment-file {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  background: var(--bg-color, #f5f5f5);
-  border-radius: 6px;
-  color: var(--text-secondary, #666);
-  cursor: pointer;
-  font-size: 0.85rem;
-  transition: all 0.3s;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-surface-2);
+  color: var(--ui-ink-2);
+  font-size: 12px;
 }
 
-.comment-file-item:hover {
-  background: var(--primary-light);
-  color: var(--primary-color);
+.comment-file span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.show-more {
-  text-align: center;
-  margin-top: 12px;
+.comment-actions {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
 }
 
-.show-more a {
-  color: var(--primary-color);
-  text-decoration: none;
-  font-size: 0.9rem;
-  font-weight: 500;
+.comment-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  font-size: 12px;
 }
 
-.show-more a:hover {
-  text-decoration: underline;
+.comment-action:hover {
+  background: var(--ui-surface-2);
+  color: var(--ui-ink);
 }
 
-/* 响应式 */
-@media (max-width: 768px) {
-  .files-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
-    gap: 8px;
-  }
-
-
-  .file-item {
-    max-width: 50px;
-  }
-
-  .card-footer {
-    gap: 12px;
-  }
-
-  .action-btn {
-    padding: 6px 12px;
-    font-size: 0.85rem;
-  }
+.comment-replies {
+  margin: 8px 0 0 37px;
+  padding-left: 12px;
+  border-left: 2px solid var(--ui-line);
 }
 
-@media (max-width: 576px) {
-  .card-header,
-  .card-body,
-  .card-footer,
-  .message-comments,
-  .inline-comment-form {
-    padding: 14px 16px;
+.comment--reply {
+  padding: 8px 0;
+}
+
+.comment--reply + .comment--reply {
+  border-top: 1px dashed var(--ui-line);
+}
+
+.comments-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 4px 18px 8px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--ui-surface-2);
+  color: var(--ui-brand-text);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.comments-more:hover {
+  background: var(--ui-brand-soft);
+}
+
+/* ============================ 响应式 ============================ */
+@media (max-width: 480px) {
+  .message-head {
+    padding: 14px 14px 0;
   }
 
-
-  .message-files {
-    margin-top: 12px;
+  .message-body {
+    padding: 10px 14px 0;
   }
 
-  .message-tags {
-    margin-top: 12px;
+  .message-foot {
+    padding: 4px 8px;
+  }
+
+  .message-action {
+    padding: 0 9px;
+  }
+
+  .media-grid--many {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 100%;
+  }
+
+  .media-grid--single,
+  .media-grid--two {
+    max-width: 100%;
+  }
+
+  .comment-thread {
+    padding: 10px 14px;
+  }
+
+  .comment-composer {
+    padding: 10px 14px 12px;
+  }
+
+  .comment-replies {
+    margin-left: 30px;
+    padding-left: 10px;
   }
 }
 </style>

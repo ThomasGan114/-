@@ -1,146 +1,100 @@
 <template>
-  <div class="admin-notice-page">
-    <div class="container-fluid">
-      <div class="row">
-        <div class="col-md-3 col-lg-2 bg-dark text-white p-3">
-          <div class="sidebar">
-            <h4 class="mb-4">管理后台</h4>
-            <ul class="nav flex-column">
-              <li class="nav-item mb-2">
-                <router-link to="/admin" class="nav-link text-white">
-                  <i class="bi bi-speedometer2 me-2"></i>仪表盘
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/wall" class="nav-link text-white">
-                  <i class="bi bi-chat-quote me-2"></i>留言管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/notice" class="nav-link text-white active">
-                  <i class="bi bi-megaphone me-2"></i>公告管理
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/log" class="nav-link text-white">
-                  <i class="bi bi-file-text me-2"></i>日志查看
-                </router-link>
-              </li>
-              <li class="nav-item mb-2">
-                <router-link to="/admin/error_log" class="nav-link text-white">
-                  <i class="bi bi-exclamation-triangle me-2"></i>错误日志
-                </router-link>
-              </li>
-            </ul>
-            <hr class="my-4">
-            <button class="btn btn-outline-light w-100" @click="handleLogout">
-              <i class="bi bi-box-arrow-right me-2"></i>退出登录
+  <div class="ui-page admin-notice-page">
+    <UiPageHeader title="公告管理" subtitle="发布后会在首页公告弹窗中展示，访客每月第一次访问时弹出。" />
+
+    <AdminNav />
+
+    <!-- 发布公告 -->
+    <section class="notice-section">
+      <div class="ui-card ui-card--pad">
+        <h2 class="ui-section-title">发布新公告</h2>
+        <form class="notice-form" @submit.prevent="submitNotice">
+          <textarea
+            v-model="noticeContent"
+            class="ui-textarea notice-textarea"
+            rows="5"
+            placeholder="请输入公告内容…"
+            maxlength="2000"
+            required
+          ></textarea>
+          <div class="notice-form-actions">
+            <span class="ui-faint">{{ noticeContent.length }}/2000</span>
+            <button type="submit" class="ui-btn ui-btn--primary" :disabled="submitting || !noticeContent.trim()">
+              <span v-if="submitting" class="ui-spinner notice-spinner" aria-hidden="true"></span>
+              <i v-else class="bi bi-send" aria-hidden="true"></i>
+              {{ submitting ? '发布中…' : '发布公告' }}
             </button>
           </div>
-        </div>
-        <div class="col-md-9 col-lg-10 p-4">
-          <div class="admin-content">
-            <h2 class="mb-4">公告管理</h2>
-
-            <!-- 发布新公告 -->
-            <div class="card mb-4">
-              <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-plus-circle me-2"></i>发布新公告</h5>
-              </div>
-              <div class="card-body">
-                <form @submit.prevent="submitNotice">
-                  <div class="mb-3">
-                    <label class="form-label">公告内容</label>
-                    <textarea 
-                      class="form-control" 
-                      v-model="noticeContent" 
-                      rows="5" 
-                      placeholder="请输入公告内容..."
-                      required
-                    ></textarea>
-                  </div>
-                  <div class="d-flex justify-content-end">
-                    <button type="submit" class="btn btn-primary" :disabled="submitting">
-                      <span v-if="submitting" class="spinner-border spinner-border-sm me-2"></span>
-                      <i v-else class="bi bi-send me-2"></i>
-                      发布公告
-                    </button>
-                  </div>
-                </form>
-              </div>
-            </div>
-
-            <!-- 公告列表 -->
-            <div class="card">
-              <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="bi bi-list me-2"></i>历史公告</h5>
-                <button class="btn btn-sm btn-outline-primary" @click="loadNotices">
-                  <i class="bi bi-arrow-clockwise"></i> 刷新
-                </button>
-              </div>
-              <div class="card-body">
-                <div v-if="loading" class="text-center py-4">
-                  <div class="spinner-border text-primary" role="status"></div>
-                </div>
-                <div v-else-if="notices.length === 0" class="text-center text-muted py-4">
-                  <i class="bi bi-inbox fs-1"></i>
-                  <p class="mt-2">暂无公告</p>
-                </div>
-                <div v-else class="notice-list">
-                  <div v-for="(notice, index) in notices" :key="index" class="notice-item card mb-3">
-                    <div class="card-body">
-                      <div class="d-flex justify-content-between">
-                        <div>
-                          <div class="d-flex align-items-center mb-2">
-                            <span class="badge bg-primary me-2">{{ notice.user }}</span>
-                            <small class="text-muted">{{ notice.timestamp }}</small>
-                          </div>
-                          <p class="mb-0">{{ notice.content }}</p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        </form>
       </div>
-    </div>
+    </section>
+
+    <!-- 历史公告 -->
+    <section class="notice-section">
+      <div class="notice-section-head">
+        <h2 class="ui-section-title">历史公告</h2>
+        <button type="button" class="ui-btn ui-btn--sm" :disabled="loading" @click="loadNotices">
+          <i class="bi bi-arrow-clockwise" :class="{ spin: loading }" aria-hidden="true"></i>
+          刷新
+        </button>
+      </div>
+
+      <div v-if="loading" class="notice-loading">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span>加载中…</span>
+      </div>
+
+      <div v-else-if="notices.length === 0" class="ui-empty notice-empty">
+        <i class="bi bi-inbox" aria-hidden="true"></i>
+        <p class="ui-empty-title">暂无公告</p>
+        <p class="ui-empty-sub">发布第一条公告吧。</p>
+      </div>
+
+      <div v-else class="notice-list">
+        <article
+          v-for="(notice, index) in notices"
+          :key="`${index}-${notice.timestamp || ''}-${String(notice.content || '').slice(0, 40)}`"
+          class="ui-card notice-item"
+        >
+          <div class="notice-item-head">
+            <span class="ui-badge ui-badge--brand">{{ notice.user }}</span>
+            <span class="notice-time">{{ notice.timestamp }}</span>
+          </div>
+          <p class="notice-body">{{ notice.content }}</p>
+        </article>
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref } from 'vue'
 import api from '../services/api'
-
-const router = useRouter()
+import { toast } from '../utils/toast'
+import UiPageHeader from '../components/UiPageHeader.vue'
+import AdminNav from '../components/AdminNav.vue'
 
 const noticeContent = ref('')
 const submitting = ref(false)
 const loading = ref(false)
 const notices = ref([])
 
-const handleLogout = async () => {
-  localStorage.removeItem('admin_user')
-  localStorage.removeItem('admin_password')
-  router.push('/admin/login')
-}
-
 const submitNotice = async () => {
-  if (!noticeContent.value.trim()) return
-  
+  const text = noticeContent.value.trim()
+  if (!text) return
+
   submitting.value = true
   try {
-    const res = await api.adminPostNotice(noticeContent.value)
-    if (res.data) {
-      alert('公告发布成功！')
+    const res = await api.adminPostNotice(text)
+    if (res.data && res.data.success !== false) {
+      toast.success('公告发布成功！')
       noticeContent.value = ''
       loadNotices()
+    } else {
+      toast.error('发布失败: ' + ((res.data && res.data.error) || '未知错误'))
     }
   } catch (error) {
-    alert('发布失败: ' + error.message)
+    toast.error('发布失败: ' + (error?.message || '未知错误'))
   } finally {
     submitting.value = false
   }
@@ -150,57 +104,131 @@ const loadNotices = async () => {
   loading.value = true
   try {
     const res = await api.getNotice()
-    if (res.data && res.data.notices) {
-      notices.value = res.data.notices.reverse()
-    }
+    const list = (res.data && Array.isArray(res.data.content)) ? res.data.content : []
+    notices.value = [...list].reverse()
   } catch (error) {
-    console.error('加载公告失败:', error)
+    toast.error('加载公告失败: ' + (error?.message || '未知错误'))
   } finally {
     loading.value = false
   }
 }
 
-onMounted(() => {
-  loadNotices()
-})
+onMounted(loadNotices)
 </script>
 
 <style scoped>
 .admin-notice-page {
-  background-color: var(--bg-color);
-  min-height: 100vh;
+  padding-top: 36px;
 }
 
-.sidebar {
-  position: sticky;
-  top: 0;
+.notice-section {
+  margin-bottom: 26px;
 }
 
-.nav-link {
-  padding: 10px 15px;
-  border-radius: 5px;
-  transition: all 0.3s;
+.notice-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
 }
 
-.nav-link:hover {
-  background-color: rgba(255,255,255,0.1);
+.notice-textarea {
+  min-height: 110px;
+  font-size: 14.5px;
+  line-height: 1.65;
 }
 
-.nav-link.active {
-  background-color: #FF0073;
+.notice-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.admin-content {
-  background: var(--card-bg);
-  border-radius: 10px;
-  padding: 20px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+.notice-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.notice-section-head .ui-section-title {
+  margin: 0;
+}
+
+.notice-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 0;
+  color: var(--ui-ink-3);
+  font-size: 13.5px;
+}
+
+.notice-empty {
+  padding: 44px 20px;
+}
+
+.notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .notice-item {
-  border: none;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-  border-left: 4px solid #FF0073;
+  padding: 16px 18px;
+  border-left: 3px solid var(--ui-brand);
+}
+
+.notice-item-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.notice-time {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.notice-body {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ui-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notice-spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  border-top-color: currentColor;
+}
+
+.spin {
+  animation: ui-spin 900ms linear infinite;
+}
+
+@media (max-width: 1024px) {
+  .admin-notice-page {
+    padding-top: 22px;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-notice-page {
+    padding-top: 16px;
+  }
+
+  .notice-form-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
 }
 </style>

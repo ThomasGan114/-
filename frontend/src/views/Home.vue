@@ -1,132 +1,145 @@
 <template>
-  <div class="home-page">
-    <!-- Hero Section -->
-    <section class="hero-section">
-      <div class="hero-content">
-        <div class="hero-text">
-          <h1 class="hero-title">欢迎来到</h1>
-          <h2 class="hero-subtitle">深圳市高级中学高中园</h2>
-          <h3 class="hero-subtitle-light">校园墙</h3>
-          <div class="run-time">
-            <span class="run-time-label">本站已运行</span>
-            <span class="run-time-value">{{ runTime.days }}</span>天
-            <span class="run-time-value">{{ runTime.hours }}</span>小时
-            <span class="run-time-value">{{ runTime.minutes }}</span>分钟
-            <span class="run-time-value">{{ runTime.seconds }}</span>秒
-          </div>
-          <router-link to="/wall" class="hero-button">
-            <i class="bi bi-arrow-right-circle me-2"></i>
-            前往深高园校园墙
+  <div class="ui-page home-page">
+    <!-- Hero -->
+    <section class="home-hero ui-card">
+      <div class="hero-main">
+        <h1 class="hero-title">深高园校园墙</h1>
+        <p class="hero-sub">
+          <span>深圳市高级中学高中园</span>
+          <span class="hero-sub-dot">·</span>
+          <span>匿名学生社区</span>
+        </p>
+        <p class="hero-desc">无需登录，想说什么就说什么。让校园墙再次伟大。</p>
+        <div class="hero-actions">
+          <router-link to="/wall" class="ui-btn ui-btn--primary">
+            前往校园墙
+            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+          </router-link>
+          <router-link to="/vote" class="ui-btn">
+            <i class="bi bi-bar-chart" aria-hidden="true"></i>
+            看看投票
           </router-link>
         </div>
+        <p class="hero-runtime">
+          <span class="ui-badge">
+            <i class="bi bi-clock" aria-hidden="true"></i>
+            已运行 {{ runTime.days }} 天 {{ runTime.hours }} 小时 {{ runTime.minutes }} 分 {{ runTime.seconds }} 秒
+          </span>
+        </p>
+      </div>
+      <div class="hero-mark" aria-hidden="true">
+        <img src="/favicon.png" alt="" />
       </div>
     </section>
 
-    <!-- Features Section -->
-    <section class="features-section">
-      <div class="section-header">
-        <h2>功能特色</h2>
-        <p>让校园墙再次伟大!</p>
+    <!-- 快速留言 -->
+    <section class="home-section">
+      <div class="home-section-head">
+        <h2 class="ui-section-title">快速留言</h2>
+        <span class="ui-faint">发出你的第一条消息</span>
       </div>
-      <div class="features-grid g-4">
-
-          <div class="feature-card">
-            <div class="feature-icon">
-              <i class="bi bi-speedometer2"></i>
-            </div>
-            <h3>即刻发表</h3>
-            <p>只需一步，轻松完成发言！无需等待，快速分享你的心声。</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">
-              <i class="bi bi-heart-fill"></i>
-            </div>
-            <h3>互动交流</h3>
-            <p>点赞、评论、分享，与同学们实时互动，畅所欲言。</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">
-              <i class="bi bi-cloud-upload"></i>
-            </div>
-            <h3>多媒体支持</h3>
-            <p>支持图片、视频、音频等多种格式，让你的表达更生动。</p>
-          </div>
-          <div class="feature-card">
-            <div class="feature-icon">
-              <i class="bi bi-shield-check"></i>
-            </div>
-            <h3>安全可靠</h3>
-            <p>完善的管理系统，确保平台安全，营造良好的交流环境。</p>
-          </div>
-        </div>
-    </section>
-
-    <!-- Quick Post Section -->
-    <section class="quick-post-section">
-      <div class="section-header">
-        <h2>快速留言</h2>
-        <p>发出你的第一条消息</p>
-      </div>
-      <div class="quick-post-card">
+      <div class="ui-card ui-card--pad quick-post">
         <form @submit.prevent="handleQuickSubmit">
           <textarea
             v-model="quickText"
-            class="quick-post-input"
-            placeholder="想说什么就说什么..."
-            rows="4"
+            class="ui-textarea quick-post-input"
+            placeholder="想说什么就说什么…"
+            rows="3"
+            maxlength="5000"
           ></textarea>
-          <button type="submit" class="btn-submit">
-            <i class="bi bi-send me-2"></i>
-            发布留言
-          </button>
+          <div class="quick-post-actions">
+            <span class="ui-faint">发布后会立即出现在校园墙</span>
+            <button type="submit" class="ui-btn ui-btn--primary">
+              <i class="bi bi-send" aria-hidden="true"></i>
+              发布留言
+            </button>
+          </div>
         </form>
       </div>
     </section>
 
-    <!-- Hot Messages Section -->
-    <section class="hot-messages-section">
-      <div class="section-header">
-        <h2>热门留言</h2>
-        <p>看看大家在讨论什么</p>
+    <!-- 热门留言 -->
+    <section class="home-section">
+      <div class="home-section-head">
+        <h2 class="ui-section-title">热门留言</h2>
+        <router-link to="/wall" class="home-more">
+          全部动态
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </router-link>
       </div>
-      <div v-if="loading" class="loading-state">
-        <div class="spinner-border text-primary" role="status">
-          <span class="visually-hidden">加载中...</span>
+      <div v-if="loading" class="home-loading">
+        <span class="ui-spinner" aria-hidden="true"></span>
+        <span>加载中…</span>
+      </div>
+      <div v-else-if="hotMessages.length === 0" class="ui-empty home-empty">
+        <i class="bi bi-inbox" aria-hidden="true"></i>
+        <p class="ui-empty-title">暂无热门留言</p>
+        <p class="ui-empty-sub">去校园墙发布第一条动态吧。</p>
+      </div>
+      <div v-else class="hot-list">
+        <router-link
+          v-for="message in hotMessages"
+          :key="message.id"
+          :to="`/wall/message/${message.id}`"
+          class="ui-card hot-item"
+        >
+          <div class="hot-item-head">
+            <span class="ui-avatar hot-avatar" aria-hidden="true"><i class="bi bi-person"></i></span>
+            <span class="hot-author">匿名同学</span>
+            <span class="hot-time">{{ formatTime(message.timestamp) }}</span>
+          </div>
+          <p class="hot-text">{{ message.text || '（图片/视频动态）' }}</p>
+          <div class="hot-stats">
+            <span><i class="bi bi-hand-thumbs-up" aria-hidden="true"></i>{{ message.likes || 0 }}</span>
+            <span><i class="bi bi-chat" aria-hidden="true"></i>{{ (message.comments && message.comments.length) || 0 }}</span>
+          </div>
+        </router-link>
+      </div>
+    </section>
+
+    <!-- 功能特色 -->
+    <section class="home-section">
+      <div class="home-section-head">
+        <h2 class="ui-section-title">功能特色</h2>
+        <span class="ui-faint">让校园墙再次伟大</span>
+      </div>
+      <div class="feature-grid">
+        <div class="ui-card feature-card">
+          <span class="feature-icon"><i class="bi bi-speedometer2" aria-hidden="true"></i></span>
+          <h3>即刻发表</h3>
+          <p>只需一步，轻松完成发言！无需等待，快速分享你的心声。</p>
         </div>
-      </div>
-      <div v-else-if="hotMessages.length === 0" class="empty-state">
-        <i class="bi bi-inbox"></i>
-        <p>暂无热门留言</p>
-      </div>
-      <div v-else class="hot-messages-grid">
-        <div v-for="message in hotMessages" :key="message.id" class="message-card">
-          <router-link :to="`/wall/message/${message.id}`" class="message-link">
-            <p class="message-text">{{ message.text }}</p>
-            <div class="message-footer">
-              <span class="message-time">{{ formatTime(message.timestamp) }}</span>
-              <div class="message-stats">
-                <span><i class="bi bi-hand-thumbs-up"></i> {{ message.likes }}</span>
-                <span><i class="bi bi-chat"></i> {{ message.comments?.length || 0 }}</span>
-              </div>
-            </div>
-          </router-link>
+        <div class="ui-card feature-card">
+          <span class="feature-icon"><i class="bi bi-heart-fill" aria-hidden="true"></i></span>
+          <h3>互动交流</h3>
+          <p>点赞、评论、分享，与同学们实时互动，畅所欲言。</p>
+        </div>
+        <div class="ui-card feature-card">
+          <span class="feature-icon"><i class="bi bi-cloud-upload" aria-hidden="true"></i></span>
+          <h3>多媒体支持</h3>
+          <p>支持图片、视频、音频等多种格式，让你的表达更生动。</p>
+        </div>
+        <div class="ui-card feature-card">
+          <span class="feature-icon"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+          <h3>安全可靠</h3>
+          <p>完善的管理系统，确保平台安全，营造良好的交流环境。</p>
         </div>
       </div>
     </section>
 
-    <!-- About Section -->
-    <section class="about-section">
-      <div class="about-content">
-        <h2>关于本站</h2>
-        <p>本站由龙高一名学生编写 深高园一名学生搭建，旨在为同学们提供一个快捷自由表达的平台。</p>
+    <!-- 关于本站 -->
+    <section class="home-section">
+      <div class="ui-card ui-card--pad about-card">
+        <h2 class="ui-section-title">关于本站</h2>
+        <p class="about-text">本站由深高园一名学生创建，旨在为同学们提供一个快捷自由表达的平台。</p>
         <div class="about-links">
-          <a href="https://github.com/renzhen666666/campusWall" target="_blank" rel="noopener">
-            <i class="bi bi-github"></i>
+          <a href="https://github.com/ThomasGan114/-" target="_blank" rel="noopener" class="ui-btn">
+            <i class="bi bi-github" aria-hidden="true"></i>
             GitHub
           </a>
           <button
             type="button"
-            class="contact-btn"
+            class="ui-btn contact-btn"
             :class="{ 'is-open': showEmail }"
             :style="contactWidth ? { width: contactWidth } : null"
             :aria-expanded="showEmail ? 'true' : 'false'"
@@ -136,11 +149,11 @@
             @click="toggleContact"
           >
             <span class="contact-face contact-face-label" ref="contactLabel">
-              <i class="bi bi-envelope"></i>
+              <i class="bi bi-envelope" aria-hidden="true"></i>
               <span>联系站长</span>
             </span>
             <span class="contact-face contact-face-email" ref="contactEmailEl">
-              <i class="bi bi-envelope-open"></i>
+              <i class="bi bi-envelope-open" aria-hidden="true"></i>
               <span>{{ contactEmail }}</span>
             </span>
           </button>
@@ -149,9 +162,9 @@
     </section>
 
     <!-- 免责声明 -->
-    <section class="disclaimer-section">
-      <div class="disclaimer-content">
-        <h2>免责声明</h2>
+    <section class="home-section">
+      <div class="ui-card ui-card--pad disclaimer-content">
+        <h2 class="ui-section-title disclaimer-title">免责声明</h2>
         <p class="disclaimer-intro">
           欢迎使用本校园墙网站（以下简称“本站”）。为保障平台正常运行并明确各方权利义务，请您在使用前仔细阅读以下免责声明。使用本站即视为您已充分理解并同意本声明全部内容。
         </p>
@@ -199,58 +212,48 @@
       </div>
     </section>
 
-    <!-- Notice Modal -->
-    <div class="modal fade" id="noticeModal" tabindex="-1" aria-labelledby="noticeModalLabel" aria-hidden="true" ref="noticeModal">
-      <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="noticeModalLabel">
-              <i class="bi bi-megaphone me-2"></i>公告
-            </h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body">
-            <div v-if="noticeContent" v-html="noticeContent"></div>
-            <div v-else class="text-muted">暂无公告</div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-primary" data-bs-dismiss="modal">知道了</button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- 公告弹窗 -->
+    <Modal
+      :visible="noticeVisible"
+      title="公告"
+      :show-footer="true"
+      max-width="440px"
+      @close="noticeVisible = false"
+      @update:visible="noticeVisible = $event"
+    >
+      <p v-if="noticeContent" class="notice-text">{{ noticeContent }}</p>
+      <p v-else class="ui-faint">暂无公告</p>
+      <template #footer>
+        <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" @click="noticeVisible = false">知道了</button>
+      </template>
+    </Modal>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
-import { Modal } from 'bootstrap'
-import api from '../services/api'
+import { onMounted, onUnmounted, ref } from 'vue'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
+import api from '../services/api'
+import { toast } from '../utils/toast'
+import Modal from '../components/Modal.vue'
 
 dayjs.extend(relativeTime)
 dayjs.locale('zh-cn')
 
-const runTime = ref({
-  days: 0,
-  hours: 0,
-  minutes: 0,
-  seconds: 0
-})
-
+const runTime = ref({ days: 0, hours: 0, minutes: 0, seconds: 0 })
 const hotMessages = ref([])
 const loading = ref(true)
 const quickText = ref('')
 const noticeContent = ref('')
-const noticeModal = ref(null)
+const noticeVisible = ref(false)
 
 let runTimeInterval = null
 
 const updateRunTime = () => {
   // 计时起点（2026-10-04 22:48:39 重置，从零开始）
-  const startDate = new Date(2026,9,4,22,48,39);
+  const startDate = new Date(2026, 9, 4, 22, 48, 39)
   const now = new Date()
   const diff = now - startDate
   runTime.value.days = Math.floor(diff / (1000 * 60 * 60 * 24))
@@ -274,7 +277,7 @@ const loadHotMessages = async () => {
 
 const handleQuickSubmit = async () => {
   if (!quickText.value.trim()) {
-    alert('请输入内容')
+    toast.warning('请输入内容')
     return
   }
   try {
@@ -284,19 +287,20 @@ const handleQuickSubmit = async () => {
       filenames: []
     })
     quickText.value = ''
-    alert('提交成功!')
+    toast.success('提交成功!')
     loadHotMessages()
   } catch (error) {
-    console.error('提交失败:', error)
-    alert('提交失败: ' + (error.response?.data?.error || '未知错误'))
+    toast.error('提交失败: ' + (error?.message || '未知错误'))
   }
 }
 
 const loadNotice = async () => {
   try {
     const response = await api.getNotice()
-    if (response.data.success) {
-      noticeContent.value = response.data.content
+    if (response.data && response.data.success) {
+      const list = (response.data && Array.isArray(response.data.content)) ? response.data.content : []
+      const latest = list.length ? list[list.length - 1] : null
+      noticeContent.value = (latest && typeof latest.content === 'string') ? latest.content : ''
     }
   } catch (error) {
     console.error('加载公告失败:', error)
@@ -306,17 +310,23 @@ const loadNotice = async () => {
 const showNoticeModal = () => {
   const today = new Date()
   const month = today.getFullYear() + '-' + (today.getMonth() + 1)
-  const hasVisited = localStorage.getItem('hasVisitedWall' + month)
-  if (!hasVisited && noticeContent.value && noticeModal.value) {
-    const modal = new Modal(noticeModal.value)
-    modal.show()
-    localStorage.setItem('hasVisitedWall' + month, 'true')
+  let hasVisited = null
+  try {
+    hasVisited = localStorage.getItem('hasVisitedWall' + month)
+  } catch (error) {
+    hasVisited = 'true'
+  }
+  if (!hasVisited && noticeContent.value) {
+    noticeVisible.value = true
+    try {
+      localStorage.setItem('hasVisitedWall' + month, 'true')
+    } catch (error) {
+      /* 隐私模式忽略 */
+    }
   }
 }
 
-const formatTime = (time) => {
-  return dayjs(time).fromNow()
-}
+const formatTime = (time) => dayjs(time).fromNow()
 
 // 「联系站长」：点一下展开邮箱，再点还原；按钮宽度随文案平滑拉伸
 const contactEmail = ref('thomasgan@126.com')
@@ -339,11 +349,11 @@ const toggleContact = () => {
   measureContactWidth()
 }
 
-onMounted(() => {
+onMounted(async () => {
   updateRunTime()
   runTimeInterval = setInterval(updateRunTime, 1000)
   loadHotMessages()
-  loadNotice()
+  await loadNotice()
   showNoticeModal()
 
   measureContactWidth()
@@ -354,424 +364,276 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (runTimeInterval) {
-    clearInterval(runTimeInterval)
-  }
+  if (runTimeInterval) clearInterval(runTimeInterval)
   window.removeEventListener('resize', measureContactWidth)
 })
 </script>
 
 <style scoped>
-.home-page {
-  width: 100%;
-  gap:10px;
-}
-
-:root {
-  --primary-color: #FF0073;
-  --primary-light: rgba(255, 0, 115, 0.1);
-  --primary-dark: #CC005C;
-}
-
-/* Hero Section */
-.hero-section {
-  background: linear-gradient(45deg, var(--primary-color),var(--primary-dark));
-  padding: 80px 0;
-  text-align: center;
-  color: white;
-
+/* ============================ Hero ============================ */
+.home-hero {
+  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 30px 28px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 140% at 100% 0%, var(--ui-brand-soft-2) 0%, transparent 55%),
+    var(--ui-surface);
 }
 
-.hero-content {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-.hero-text {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 20px;
+.hero-main {
+  min-width: 0;
 }
 
 .hero-title {
-  font-size: 2.5rem;
-  font-weight: 700;
-  margin-bottom: 0.5rem;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
-.hero-subtitle {
-  font-size: 2rem;
-  font-weight: 600;
-  margin-bottom: 0.5rem;
-}
-
-.hero-subtitle-light {
-  font-size: 1.75rem;
-  font-weight: 400;
-  margin-bottom: 2rem;
-}
-
-.run-time {
-  font-size: 1.1rem;
-  margin-bottom: 2rem;
-  padding: 15px 25px;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 50px;
-  display: inline-block;
-  backdrop-filter: blur(10px);
-}
-
-.run-time-label {
-  margin-right: 10px;
-}
-
-.run-time-value {
-  font-weight: 700;
-  color: #ffd700;
-  margin: 0 5px;
-}
-
-.hero-button {
-  display: inline-flex;
-  align-items: center;
-  padding: 15px 40px;
-  background: white;
-  color: var(--primary-color);
-  text-decoration: none;
-  border-radius: 50px;
-  font-size: 1.1rem;
-  font-weight: 600;
-  transition: all 0.3s;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-}
-
-.hero-button:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-}
-
-/* Sections */
-section {
-  padding: 60px 0;
-  border-radius: 16px;
-}
-
-.section-header {
-  text-align: center;
-  margin-bottom: 40px;
-}
-
-.section-header h2 {
-  font-size: 2rem;
-  font-weight: 700;
-  color: var(--primary-color);
-  margin-bottom: 0.5rem;
-}
-
-.section-header p {
-  color: #666;
-  font-size: 1.1rem;
-}
-
-/* Features Section */
-.features-section {
-  background: transparent;
-}
-
-.features-grid {
-  display:flex;
+.hero-sub {
+  display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-
-  gap: 30px;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-brand-text);
 }
 
-
-.feature-card {
-  background: var(--card-bg);
-  border-radius: 15px;
-  text-align: center;
-  transition: all 0.3s;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-
-  padding: 15px 5px;
-  max-width: 200px;
+.hero-sub span {
+  white-space: nowrap;
 }
 
-
-.feature-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 8px 25px rgba(255, 0, 115, 0.15);
+.hero-sub-dot {
+  color: var(--ui-ink-3);
+  font-weight: 500;
 }
 
-.feature-icon {
-  width: 80px;
-  height: 80px;
-  margin: 0 auto 10px;
-  background: var(--primary-light);
-  border-radius: 50%;
+.hero-desc {
+  margin-top: 10px;
+  font-size: 14.5px;
+  color: var(--ui-ink-2);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.hero-runtime {
+  margin-top: 16px;
+}
+
+.hero-runtime .ui-badge {
+  height: 26px;
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+}
+
+.hero-mark {
+  flex-shrink: 0;
+  width: 118px;
+  height: 118px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 2rem;
-  color: var(--primary-color);
+  border-radius: 999px;
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line);
 }
 
-.feature-card h3 {
-  font-size: 1.3rem;
-  font-weight: 600;
-  margin-bottom: 15px;
-  color: var(--text-primary);
+.hero-mark img {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
 }
 
-.feature-card p {
-  color: var(--text-secondary);
-  line-height: 1.6;
+/* ============================ 区块 ============================ */
+.home-section {
+  margin-top: 30px;
 }
 
-/* Quick Post Section */
-.quick-post-section {
-  background: transparent;
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.quick-post-card {
-  max-width: 800px;
-  margin: 0 auto;
-  background: var(--card-bg, #f5f5f5);
-  padding: 40px;
-  border-radius: 15px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+.home-section-head .ui-faint {
+  font-size: 12.5px;
 }
 
+.home-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+.home-more:hover {
+  color: var(--ui-brand-text);
+}
+
+/* 快速留言 */
 .quick-post-input {
-  width: 100%;
-  padding: 15px;
-  border: 2px solid var(--border-color, #e0e0e0);
-  border-radius: 10px;
-  font-size: 1rem;
-  resize: none;
-  margin-bottom: 20px;
-  transition: border-color 0.3s;
+  min-height: 86px;
+  font-size: 15px;
 }
 
-.quick-post-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
+.quick-post-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
 }
 
-.btn-submit {
-  width: 100%;
-  padding: 15px;
-  background: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: 10px;
-  font-size: 1.1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s;
+.quick-post-actions .ui-faint {
+  font-size: 12.5px;
 }
 
-.btn-submit:hover {
-  background: var(--primary-dark);
-  transform: translateY(-2px);
+/* 热门留言 */
+.hot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-/* Hot Messages Section */
-.hot-messages-section {
-  background: var(--bg-color, #f5f5f5);
-}
-
-.loading-state,
-.empty-state {
-  text-align: center;
-  padding: 60px 0;
-  color: #999;
-}
-
-.empty-state i {
-  font-size: 4rem;
+.hot-item {
   display: block;
-  margin-bottom: 20px;
+  padding: 14px 16px;
+  color: var(--ui-ink);
+  transition: border-color var(--ui-transition), background-color var(--ui-transition);
 }
 
-.hot-messages-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 20px;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 20px;
+.hot-item:hover {
+  border-color: var(--ui-line-strong);
+  background: var(--ui-surface-2);
 }
 
-.message-card {
-  background: var(--card-bg);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
-  transition: all 0.3s;
+.hot-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
-.message-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+.hot-avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
 }
 
-.message-link {
-  display: block;
-  padding: 20px;
-  text-decoration: none;
-  color: inherit;
+.hot-author {
+  font-size: 13px;
+  font-weight: 650;
 }
 
-.message-text {
-  margin: 0 0 15px;
-  color: var(--text-primary);
+.hot-time {
+  font-size: 12px;
+  color: var(--ui-ink-3);
+}
+
+.hot-text {
+  font-size: 14.5px;
   line-height: 1.6;
+  color: var(--ui-ink);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
-.message-footer {
+.hot-stats {
   display: flex;
-  justify-content: space-between;
+  gap: 16px;
+  margin-top: 8px;
+  color: var(--ui-ink-3);
+  font-size: 12.5px;
+}
+
+.hot-stats span {
+  display: inline-flex;
   align-items: center;
-  padding-top: 15px;
-  border-top: 1px solid #eee;
+  gap: 4px;
 }
 
-.message-time {
-  font-size: 0.875rem;
-  color: #999;
-}
-
-.message-stats {
+.home-loading {
   display: flex;
-  gap: 15px;
-  font-size: 0.875rem;
-  color: #666;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 0;
+  color: var(--ui-ink-3);
+  font-size: 13.5px;
 }
 
-.message-stats i {
-  margin-right: 5px;
+.home-empty {
+  padding: 40px 20px;
 }
 
-/* About Section */
-.about-section {
-  background: var(--primary-color);
-  color: white;
-  text-align: center;
+/* 功能特色 */
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.about-content {
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 0 20px;
+.feature-card {
+  padding: 18px;
 }
 
-.about-content h2 {
-  font-size: 2rem;
+.feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-brand-text);
+  font-size: 19px;
+  margin-bottom: 12px;
+}
+
+.feature-card h3 {
+  font-size: 15px;
   font-weight: 700;
-  margin-bottom: 20px;
+  margin-bottom: 6px;
 }
 
-.about-content > p {
-  font-size: 1.1rem;
-  line-height: 1.8;
-  margin-bottom: 30px;
+.feature-card p {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ui-ink-2);
+}
+
+/* 关于 */
+.about-text {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--ui-ink-2);
+  line-height: 1.7;
 }
 
 .about-links {
   display: flex;
-  justify-content: center;
-  gap: 20px;
   flex-wrap: wrap;
-}
-
-.about-links a,
-.contact-btn {
-  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 25px;
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  text-decoration: none;
-  border-radius: 50px;
-  backdrop-filter: blur(10px);
-  transition: background-color 0.3s, transform 0.3s;
-}
-
-.about-links a:hover,
-.contact-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-  transform: translateY(-2px);
-}
-
-/* 免责声明 */
-.disclaimer-section {
-  background: #ffffff;
-}
-
-.disclaimer-content {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 0 20px;
-  color: #444444;
-  font-size: 0.95rem;
-  line-height: 1.9;
-  text-align: left;
-}
-
-.disclaimer-content h2 {
-  margin-bottom: 16px;
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: #333333;
-  text-align: center;
-}
-
-.disclaimer-intro {
-  color: #555555;
-}
-
-.disclaimer-content h3 {
-  margin: 22px 0 8px;
-  font-size: 1.05rem;
-  font-weight: 600;
-  color: #333333;
-}
-
-.disclaimer-content p {
-  margin: 0 0 8px;
-}
-
-.disclaimer-content ul {
-  margin: 0 0 8px;
-  padding-left: 22px;
-}
-
-.disclaimer-content li {
-  margin-bottom: 4px;
-}
-
-.disclaimer-content p.disclaimer-note {
-  margin: 22px 0 0;
-  padding: 12px 16px;
-  border-left: 4px solid var(--primary-color, #ff0073);
-  border-radius: 8px;
-  background: rgba(255, 0, 115, 0.06);
-  color: #333333;
-  font-weight: 500;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 /* 「联系站长」按钮：点击展开邮箱，宽度随文案平滑拉伸 */
@@ -780,13 +642,8 @@ section {
   justify-content: center;
   overflow: hidden;
   white-space: nowrap;
-  border: none;
-  font: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
   transition: width 0.42s cubic-bezier(0.4, 0, 0.2, 1),
-              background-color 0.3s,
-              transform 0.3s;
+    background-color var(--ui-transition), border-color var(--ui-transition);
 }
 
 .contact-face {
@@ -821,112 +678,151 @@ section {
   transform: translate(-50%, -50%) translateX(0);
 }
 
+/* 免责声明 */
+.disclaimer-content {
+  font-size: 14px;
+  line-height: 1.85;
+  color: var(--ui-ink-2);
+}
+
+.disclaimer-title {
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.disclaimer-content h3 {
+  margin: 20px 0 6px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+
+.disclaimer-content p {
+  margin: 0 0 8px;
+}
+
+.disclaimer-content ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.disclaimer-content li {
+  margin-bottom: 4px;
+}
+
+.disclaimer-intro {
+  color: var(--ui-ink-2);
+}
+
+.disclaimer-note {
+  margin: 20px 0 0 !important;
+  padding: 12px 14px;
+  border-left: 3px solid var(--ui-brand);
+  border-radius: 8px;
+  background: var(--ui-brand-soft);
+  color: var(--ui-ink) !important;
+  font-weight: 500;
+}
+
+/* 公告：保留换行，避免长串撑破弹窗 */
+.notice-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--ui-ink);
+}
+
+/* ============================ 响应式 ============================ */
+@media (max-width: 1024px) {
+  .home-hero {
+    padding: 22px 20px;
+  }
+
+  .hero-title {
+    font-size: 24px;
+  }
+
+  .hero-mark {
+    width: 86px;
+    height: 86px;
+  }
+
+  .hero-mark img {
+    width: 64px;
+    height: 64px;
+  }
+}
+
+@media (max-width: 640px) {
+  .home-hero {
+    align-items: flex-start;
+    padding: 20px 18px;
+  }
+
+  .hero-mark {
+    width: 64px;
+    height: 64px;
+  }
+
+  .hero-mark img {
+    width: 46px;
+    height: 46px;
+  }
+
+  .hero-title {
+    font-size: 22px;
+  }
+
+  .hero-actions .ui-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 12px;
+  }
+
+  .hero-desc {
+    font-size: 13.5px;
+  }
+
+  .hero-runtime .ui-badge {
+    height: auto;
+    padding: 5px 10px;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  .feature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .home-section {
+    margin-top: 24px;
+  }
+
+  .quick-post-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .quick-post-actions .ui-btn {
+    width: 100%;
+  }
+
+  .disclaimer-content {
+    font-size: 13.5px;
+  }
+}
+
+@media (max-width: 380px) {
+  .hero-mark {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .contact-btn,
   .contact-face {
     transition-duration: 0.01ms;
-  }
-}
-
-/* Modal */
-.modal-content {
-  border-radius: 15px;
-  border: none;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-}
-
-.modal-header {
-  background: var(--primary-light);
-  border-bottom: 1px solid rgba(255, 0, 115, 0.1);
-}
-
-.modal-title {
-  color: var(--primary-color);
-  font-weight: 600;
-}
-
-.btn-primary {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
-}
-
-.btn-primary:hover {
-  background: var(--primary-dark);
-  border-color: var(--primary-dark);
-}
-
-/* Responsive */
-@media (max-width: 400px) {
-  section {
-    border-radius: 25px;
-  }
-  .hero-section {
-    height: auto;
-    padding-top: 50px;
-    padding-bottom: 50px;
-  }
-  .hero-content {
-    row-gap: 15px;
-  }
-  .hero-text {
-    row-gap: 5px;
-  }
-  .features-grid {
-    row-gap: 10px;
-    padding: 0 10px;
-  }
-  .feature-card {
-    width: 45%;
-  }
-}
-
-
-@media (max-width: 768px) {
-  .hero-title {
-    font-size: 2rem;
-  }
-
-  .hero-subtitle {
-    font-size: 1.5rem;
-  }
-
-  .hero-subtitle-light {
-    font-size: 1.25rem;
-  }
-
-  .run-time {
-    font-size: 0.9rem;
-    padding: 10px 15px;
-  }
-
-  .hero-button {
-    padding: 12px 30px;
-    font-size: 1rem;
-  }
-
-  .features-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .hot-messages-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .about-links {
-    flex-direction: column;
-    align-items: center;
-  }
-  .feature-card {
-    width: 45%;
-  }
-}
-
-
-
-
-@media (min-width: 993px) {
-  section {
-    border-radius: 16px;
   }
 }
 </style>

@@ -2,17 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="/favicon.ico" sizes="any" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
-    <link rel="apple-touch-icon" href="/favicon.png" />
-    <script defer src="https://cloud.umami.is/script.js" data-website-id="dd522469-2b45-4814-812e-202678ccee7a"></script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- ?v=2：图标去白底后带版本号，避免浏览器继续使用缓存里的旧图标 -->
+    <link rel="icon" href="/favicon.ico?v=2" sizes="any" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=2" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- 主题初始化放在最前面，避免刷新时先白后黑闪烁（CSP 不允许内联脚本，故独立成文件） -->
+    <meta name="theme-color" content="#f6f5f1" />
+    <script src="/theme-init.js"></script>
+    <!-- 统计脚本改为本地托管（原为 https://cloud.umami.is/script.js）：
+         避免第三方 CDN 被投毒时获得整页脚本执行权限，同时允许 CSP 收紧 script-src -->
+    <script defer src="/umami.js" data-website-id="dd522469-2b45-4814-812e-202678ccee7a"></script>
     <title>深圳市高级中学高中园校园墙</title>
     <meta name="description" content="深圳市高级中学高中园校园墙 - 让校园墙再次伟大!" />
   </head>
   <body>
     <div id="app"></div>
     <script type="module" src="/src/main.js"></script>
-    <script src="https://cdn.long-gao.com/file/longgaowall/1771085620497_bootstrap.bundle.min.js"></script>
   </body>
 </html>
